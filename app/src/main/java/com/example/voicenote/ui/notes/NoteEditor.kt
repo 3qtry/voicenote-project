@@ -1,0 +1,1459 @@
+package com.example.voicenote.ui.notes
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.voicenote.R
+import com.example.voicenote.audio.AudioPlaybackState
+import com.example.voicenote.data.NoteStatus
+import com.example.voicenote.data.VoiceNote
+import com.example.voicenote.llm.ImagePreprocessor
+import com.example.voicenote.ui.components.ActionToolbar
+import com.example.voicenote.ui.components.AudioPlayerCard
+import com.example.voicenote.util.NoteExporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private data class TimestampParagraph(
+    val timestampLabel: String?,
+    val startMs: Long?,
+    val content: String
+)
+
+private enum class EditorViewTab {
+    TIMESTAMPS,
+    TRANSCRIPT,
+    SUMMARY
+}
+
+private val TIMESTAMP_LINE_REGEX = Regex("^\\[(\\d{1,2}:\\d{2}(?::\\d{2})?)]\\s*(.*)$", RegexOption.DOT_MATCHES_ALL)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NoteEditor(
+    note: VoiceNote?,
+    isCompactWindow: Boolean,
+    isSidebarVisible: Boolean,
+    onToggleSidebar: () -> Unit,
+    onBackToList: () -> Unit,
+    isBusyTranscribing: Boolean,
+    isSummarizingThisNote: Boolean,
+    summarizingStatusText: String?,
+    summarizingProgress: Float?,
+    activeLlmModelName: String?,
+    activeLlmSupportsVision: Boolean,
+    playbackState: AudioPlaybackState,
+    onTitleChange: (id: String, newTitle: String) -> Unit,
+    onTextChange: (id: String, newText: String) -> Unit,
+    onSummaryChange: (id: String, newSummary: String) -> Unit,
+    onFlushSave: (id: String, title: String, text: String, summary: String) -> Unit,
+    onRetranscribe: (id: String) -> Unit,
+    onAttachPhotos: (noteId: String, uris: List<Uri>) -> Unit,
+    onRemovePhoto: (noteId: String, photoPath: String) -> Unit,
+    onSummarizeNote: (id: String, currentTitle: String, currentText: String, photoPaths: List<String>) -> Unit,
+    onCancelBackgroundWork: () -> Unit,
+    onTogglePlayAudio: (audioPath: String) -> Unit,
+    onSeekAudioTo: (audioPath: String, targetMs: Long) -> Unit,
+    onJumpToTimestamp: (audioPath: String, targetMs: Long) -> Unit,
+    onSkipAudioRelative: (audioPath: String, deltaMs: Long) -> Unit,
+    onCyclePlaybackSpeed: () -> Unit,
+    onImportAudioClick: () -> Unit,
+    onDelete: () -> Unit,
+    onOpenModelManager: () -> Unit,
+    onOpenLlmModelManager: () -> Unit,
+    hasInstalledModel: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (note == null) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(16.dp)
+        ) {
+            if (!isCompactWindow && !isSidebarVisible) {
+                OutlinedButton(
+                    onClick = onToggleSidebar,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_sidebar),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Показать список заметок", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(24.dp)
+                ) {
+                    Text(
+                        text = if (hasInstalledModel) {
+                            "Выберите заметку слева, начните запись с микрофона или импортируйте готовый аудиофайл"
+                        } else {
+                            "Для офлайн-расшифровки голоса скачайте или импортируйте модель GigaAM-v4"
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!hasInstalledModel) {
+                            Button(onClick = onOpenModelManager) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_ci_settings),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Открыть менеджер моделей")
+                            }
+                        } else {
+                            Button(
+                                onClick = onImportAudioClick,
+                                enabled = !isBusyTranscribing
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_ci_import),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Импортировать аудиозапись")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        val context = LocalContext.current
+
+        var textState by remember(note.id) { mutableStateOf(note.text) }
+        var titleState by remember(note.id) { mutableStateOf(note.title) }
+        var summaryState by remember(note.id) { mutableStateOf(note.summary) }
+        var prevStatus by remember(note.id) { mutableStateOf(note.noteStatus()) }
+
+        val audioFileExists = remember(note.audioPath, note.status) {
+            !note.audioPath.isNullOrBlank() && File(note.audioPath).exists()
+        }
+
+        val parsedParagraphs = remember(textState) {
+            parseTimestampedParagraphs(textState)
+        }
+        val hasClickableTimestamps = audioFileExists && parsedParagraphs.any { it.startMs != null }
+
+        var activeTab by remember(note.id) {
+            mutableStateOf(
+                if (hasClickableTimestamps) EditorViewTab.TIMESTAMPS else EditorViewTab.TRANSCRIPT
+            )
+        }
+
+        LaunchedEffect(hasClickableTimestamps) {
+            if (!hasClickableTimestamps && activeTab == EditorViewTab.TIMESTAMPS) {
+                activeTab = EditorViewTab.TRANSCRIPT
+            }
+        }
+
+        val status = note.noteStatus()
+        val isSummarizingNow = isSummarizingThisNote || status == NoteStatus.SUMMARIZING
+
+        LaunchedEffect(isSummarizingNow) {
+            if (isSummarizingNow) {
+                activeTab = EditorViewTab.SUMMARY
+            }
+        }
+
+        val currentNote by rememberUpdatedState(note)
+        val currentTitle by rememberUpdatedState(titleState)
+        val currentText by rememberUpdatedState(textState)
+        val currentSummary by rememberUpdatedState(summaryState)
+        val currentFlush by rememberUpdatedState(onFlushSave)
+
+        val coroutineScope = rememberCoroutineScope()
+        var isSavingPackage by remember(note.id) { mutableStateOf(false) }
+
+        fun runSaveLecturePackage() {
+            if (isSavingPackage) return
+            isSavingPackage = true
+            coroutineScope.launch {
+                val res = NoteExporter.saveLecturePackage(
+                    context = context,
+                    note = currentNote,
+                    currentTitle = currentTitle,
+                    currentText = currentText,
+                    currentSummary = currentSummary
+                )
+                isSavingPackage = false
+                res.fold(
+                    onSuccess = { saved ->
+                        val msg = if (saved.savedFiles.isEmpty()) {
+                            "Нет данных для сохранения в пакет"
+                        } else {
+                            "Пакет сохранён"
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    },
+                    onFailure = { err ->
+                        Toast.makeText(
+                            context,
+                            "Не удалось сохранить пакет: ${err.localizedMessage ?: "ошибка доступа"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                )
+            }
+        }
+
+        val allFilesAccessLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult()
+        ) {
+            if (NoteExporter.hasExternalPackageStoragePermission(context)) {
+                runSaveLecturePackage()
+            } else {
+                Toast.makeText(
+                    context,
+                    "Нет доступа к памяти: включите «Доступ ко всем файлам» для сохранения в папку VoiceNote",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        val legacyStoragePermLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                runSaveLecturePackage()
+            } else {
+                Toast.makeText(
+                    context,
+                    "Разрешите доступ к памяти для сохранения пакета в папку VoiceNote",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        DisposableEffect(note.id) {
+            onDispose {
+                if (prevStatus == NoteStatus.READY) {
+                    currentFlush(note.id, currentTitle, currentText, currentSummary)
+                }
+            }
+        }
+
+        LaunchedEffect(note.text, note.summary, status) {
+            val wasAsrUpdating = prevStatus == NoteStatus.RECORDING || prevStatus == NoteStatus.TRANSCRIBING
+            val isAsrUpdating = status == NoteStatus.RECORDING || status == NoteStatus.TRANSCRIBING
+            if (note.text != textState && (isAsrUpdating || wasAsrUpdating)) {
+                textState = note.text
+            }
+
+            val wasSummarizing = prevStatus == NoteStatus.SUMMARIZING
+            val isSummarizing = status == NoteStatus.SUMMARIZING
+            if (note.summary != summaryState && (isSummarizing || wasSummarizing)) {
+                summaryState = note.summary
+            }
+
+            prevStatus = status
+        }
+
+        LaunchedEffect(note.title, status) {
+            if (note.title != titleState && (titleState.isBlank() || titleState == "Запись идёт..." || titleState == "Расшифровка...")) {
+                titleState = note.title
+            }
+        }
+
+        val attachedPhotos = remember(note.photoPaths) {
+            note.photoPathList().filter { File(it).exists() }
+        }
+        var showCreateSummaryDialog by remember(note.id) { mutableStateOf(false) }
+
+        val isReadOnlyTranscript = status == NoteStatus.TRANSCRIBING || status == NoteStatus.RECORDING
+        val canStartSummarize = !isBusyTranscribing && !isReadOnlyTranscript &&
+            (textState.trim().length >= 30 || attachedPhotos.isNotEmpty())
+
+        if (showCreateSummaryDialog) {
+            CreateSummaryDialog(
+                activeLlmModelName = activeLlmModelName,
+                activeLlmSupportsVision = activeLlmSupportsVision,
+                attachedPhotos = attachedPhotos,
+                hasEnoughTranscript = textState.trim().length >= 30,
+                isRegenerate = summaryState.isNotBlank(),
+                onAddPhotos = { uris -> onAttachPhotos(note.id, uris) },
+                onRemovePhoto = { path -> onRemovePhoto(note.id, path) },
+                onOpenLlmManager = {
+                    showCreateSummaryDialog = false
+                    onOpenLlmModelManager()
+                },
+                onConfirmStart = {
+                    showCreateSummaryDialog = false
+                    activeTab = EditorViewTab.SUMMARY
+                    onSummarizeNote(note.id, titleState, textState, attachedPhotos)
+                },
+                onDismiss = { showCreateSummaryDialog = false }
+            )
+        }
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isCompactWindow) {
+                    TextButton(
+                        onClick = {
+                            if (!isReadOnlyTranscript && !isSummarizingNow) {
+                                onFlushSave(note.id, titleState, textState, summaryState)
+                            }
+                            onBackToList()
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_arrow_left),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("К списку заметок", style = MaterialTheme.typography.labelLarge)
+                    }
+                } else {
+                    TextButton(
+                        onClick = onToggleSidebar,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                id = if (isSidebarVisible) R.drawable.ic_ci_expand else R.drawable.ic_ci_sidebar
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isSidebarVisible) "Режим фокуса" else "Показать список",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (status == NoteStatus.RECORDING) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.error)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = when (status) {
+                            NoteStatus.RECORDING -> "Живая запись и расшифровка"
+                            NoteStatus.TRANSCRIBING -> "Идёт расшифровка..."
+                            NoteStatus.SUMMARIZING -> "Создание конспекта..."
+                            else -> "Автосохранение"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = when (status) {
+                            NoteStatus.RECORDING -> MaterialTheme.colorScheme.error
+                            NoteStatus.TRANSCRIBING, NoteStatus.SUMMARIZING -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.secondary
+                        }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = titleState,
+                onValueChange = { input ->
+                    val cleanInput = input.replace("\n", "").replace("\r", "")
+                    if (cleanInput.length <= 100) {
+                        titleState = cleanInput
+                        onTitleChange(note.id, cleanInput)
+                    }
+                },
+                singleLine = true,
+                maxLines = 1,
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = MaterialTheme.typography.headlineSmall.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold
+                ),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    disabledBorderColor = Color.Transparent,
+                    errorBorderColor = Color.Transparent
+                ),
+                placeholder = {
+                    Text("Название заметки", style = MaterialTheme.typography.headlineSmall)
+                }
+            )
+
+            val metaParts = buildList {
+                add(note.formattedDate())
+                note.formattedDuration()?.let { add("Длительность: $it") }
+                note.modelUsed?.takeIf { it.isNotBlank() }?.let { add(it) }
+            }
+            Text(
+                text = metaParts.joinToString(" • "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+
+            if (audioFileExists && status != NoteStatus.RECORDING && note.audioPath != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                AudioPlayerCard(
+                    audioPath = note.audioPath,
+                    fallbackDurationMs = note.durationMs,
+                    playbackState = playbackState,
+                    retranscribeEnabled = !isBusyTranscribing,
+                    onTogglePlay = { onTogglePlayAudio(note.audioPath) },
+                    onSeekTo = { targetMs -> onSeekAudioTo(note.audioPath, targetMs) },
+                    onSkipRelative = { deltaMs -> onSkipAudioRelative(note.audioPath, deltaMs) },
+                    onCycleSpeed = onCyclePlaybackSpeed,
+                    onRetranscribe = { onRetranscribe(note.id) }
+                )
+            }
+
+            if (!isReadOnlyTranscript) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val showQuickCreateSummary = activeTab != EditorViewTab.SUMMARY &&
+                    summaryState.isBlank() &&
+                    canStartSummarize
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (showQuickCreateSummary) {
+                        Arrangement.SpaceBetween
+                    } else {
+                        Arrangement.End
+                    },
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (showQuickCreateSummary) {
+                        Button(
+                            onClick = {
+                                if (activeLlmModelName == null) {
+                                    onOpenLlmModelManager()
+                                } else {
+                                    showCreateSummaryDialog = true
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_summary),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Создать конспект", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (hasClickableTimestamps) {
+                            EditorModeTabButton(
+                                selected = activeTab == EditorViewTab.TIMESTAMPS,
+                                iconRes = R.drawable.ic_ci_clock,
+                                label = "Таймкоды",
+                                onClick = { activeTab = EditorViewTab.TIMESTAMPS }
+                            )
+                        }
+                        EditorModeTabButton(
+                            selected = activeTab == EditorViewTab.TRANSCRIPT,
+                            iconRes = R.drawable.ic_ci_edit,
+                            label = "Редактор",
+                            onClick = { activeTab = EditorViewTab.TRANSCRIPT }
+                        )
+                        EditorModeTabButton(
+                            selected = activeTab == EditorViewTab.SUMMARY,
+                            iconRes = R.drawable.ic_ci_summary,
+                            label = "Конспект",
+                            hasContentDot = summaryState.isNotBlank() && activeTab != EditorViewTab.SUMMARY,
+                            onClick = { activeTab = EditorViewTab.SUMMARY }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            when {
+                !isReadOnlyTranscript && activeTab == EditorViewTab.SUMMARY -> {
+                    SummaryTabContent(
+                        summaryText = summaryState,
+                        summaryModelUsed = note.summaryModelUsed,
+                        activeLlmModelName = activeLlmModelName,
+                        attachedPhotosCount = attachedPhotos.size,
+                        isSummarizing = isSummarizingNow,
+                        summarizingStatusText = summarizingStatusText,
+                        summarizingProgress = summarizingProgress,
+                        canSummarize = !isBusyTranscribing && !isReadOnlyTranscript,
+                        hasEnoughTranscript = textState.trim().length >= 30 || attachedPhotos.isNotEmpty(),
+                        onSummaryEdit = { updated ->
+                            summaryState = updated
+                            onSummaryChange(note.id, updated)
+                        },
+                        onStartSummarize = {
+                            if (activeLlmModelName == null) {
+                                onOpenLlmModelManager()
+                            } else {
+                                showCreateSummaryDialog = true
+                            }
+                        },
+                        onCancelSummarize = onCancelBackgroundWork,
+                        onOpenLlmManager = onOpenLlmModelManager,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                }
+
+                !isReadOnlyTranscript && activeTab == EditorViewTab.TIMESTAMPS && hasClickableTimestamps && note.audioPath != null -> {
+                    val isPlayingThisNote = playbackState.audioPath == note.audioPath
+                    val playPosMs = if (isPlayingThisNote) playbackState.positionMs else -1L
+
+                    val activeParagraphIndex = remember(parsedParagraphs, playPosMs, isPlayingThisNote) {
+                        if (!isPlayingThisNote || playPosMs < 0L) -1
+                        else {
+                            var activeIdx = -1
+                            for (i in parsedParagraphs.indices) {
+                                val start = parsedParagraphs[i].startMs
+                                if (start != null && playPosMs >= start) {
+                                    activeIdx = i
+                                }
+                            }
+                            activeIdx
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.35f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        LazyColumn(
+                            contentPadding = PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            itemsIndexed(parsedParagraphs) { idx, item ->
+                                val isHighlighted = idx == activeParagraphIndex && playbackState.isPlaying
+                                TimestampParagraphRow(
+                                    paragraph = item,
+                                    isHighlighted = isHighlighted,
+                                    onJump = { targetMs -> onJumpToTimestamp(note.audioPath, targetMs) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    OutlinedTextField(
+                        value = textState,
+                        onValueChange = { updated ->
+                            if (!isReadOnlyTranscript) {
+                                textState = updated
+                                onTextChange(note.id, updated)
+                            }
+                        },
+                        readOnly = isReadOnlyTranscript,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        ),
+                        placeholder = {
+                            Text("Текст расшифровки или заметки...")
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            ActionToolbar(
+                hasAudioFile = audioFileExists,
+                hasSummary = summaryState.isNotBlank(),
+                isSavingPackage = isSavingPackage,
+                onShareSummaryMarkdown = {
+                    NoteExporter.exportSummaryFile(
+                        context = context,
+                        note = note,
+                        currentTitle = titleState,
+                        currentSummary = summaryState,
+                        asMarkdown = true
+                    )
+                },
+                onShareSummaryTxt = {
+                    NoteExporter.exportSummaryFile(
+                        context = context,
+                        note = note,
+                        currentTitle = titleState,
+                        currentSummary = summaryState,
+                        asMarkdown = false
+                    )
+                },
+                onShareTranscriptMarkdown = {
+                    NoteExporter.exportTranscriptFile(
+                        context = context,
+                        note = note,
+                        currentTitle = titleState,
+                        currentText = textState,
+                        asMarkdown = true
+                    )
+                },
+                onShareTranscriptTxt = {
+                    NoteExporter.exportTranscriptFile(
+                        context = context,
+                        note = note,
+                        currentTitle = titleState,
+                        currentText = textState,
+                        asMarkdown = false
+                    )
+                },
+                onShareAudio = {
+                    NoteExporter.shareAudioFile(context, note, titleState)
+                },
+                onCopy = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val copySummary = activeTab == EditorViewTab.SUMMARY && summaryState.isNotBlank()
+                    val textToCopy = if (copySummary) summaryState else textState
+                    val clip = ClipData.newPlainText("VoiceNote", textToCopy)
+                    clipboard.setPrimaryClip(clip)
+                    Toast.makeText(
+                        context,
+                        if (copySummary) "Конспект скопирован" else "Текст скопирован",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onDelete = onDelete,
+                onSave = {
+                    if (!isReadOnlyTranscript && !isSummarizingNow) {
+                        onFlushSave(note.id, titleState, textState, summaryState)
+                        if (NoteExporter.hasExternalPackageStoragePermission(context)) {
+                            runSaveLecturePackage()
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            Toast.makeText(
+                                context,
+                                "Разрешите доступ к файлам для сохранения пакета в папку VoiceNote",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            runCatching {
+                                allFilesAccessLauncher.launch(intent)
+                            }.onFailure {
+                                runCatching {
+                                    allFilesAccessLauncher.launch(
+                                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                                    )
+                                }
+                            }
+                        } else {
+                            legacyStoragePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorModeTabButton(
+    selected: Boolean,
+    iconRes: Int,
+    label: String,
+    hasContentDot: Boolean = false,
+    onClick: () -> Unit
+) {
+    if (selected) {
+        Button(
+            onClick = onClick,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.height(32.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall)
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.height(32.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall)
+            if (hasContentDot) {
+                Spacer(modifier = Modifier.width(5.dp))
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondary)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryTabContent(
+    summaryText: String,
+    summaryModelUsed: String?,
+    activeLlmModelName: String?,
+    attachedPhotosCount: Int,
+    isSummarizing: Boolean,
+    summarizingStatusText: String?,
+    summarizingProgress: Float?,
+    canSummarize: Boolean,
+    hasEnoughTranscript: Boolean,
+    onSummaryEdit: (String) -> Unit,
+    onStartSummarize: () -> Unit,
+    onCancelSummarize: () -> Unit,
+    onOpenLlmManager: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (isSummarizing) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = summarizingStatusText ?: "Локальная модель формирует конспект...",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onCancelSummarize,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text(
+                                text = "Отмена",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    if (summarizingProgress != null) {
+                        LinearProgressIndicator(
+                            progress = { summarizingProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = summaryText,
+                onValueChange = {},
+                readOnly = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                placeholder = {
+                    Text("Загрузка локальной модели и обработка текста... Готовый конспект появится здесь по мере генерации.")
+                }
+            )
+        } else if (summaryText.isBlank()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                color = MaterialTheme.colorScheme.background.copy(alpha = 0.35f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_book),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Text(
+                            text = "Конспект ещё не создан",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Локальная модель выделит тему, ключевые тезисы, термины и главные выводы. Модель загружается в память только по нажатию и сразу выгружается после завершения.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+
+                        if (activeLlmModelName != null) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            ) {
+                                Text(
+                                    text = "Модель: $activeLlmModelName",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = onStartSummarize,
+                                    enabled = canSummarize
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_summary),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Создать конспект")
+                                }
+                                OutlinedButton(onClick = onOpenLlmManager) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_settings),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Модели LLM")
+                                }
+                            }
+
+                            if (!hasEnoughTranscript) {
+                                Text(
+                                    text = "Сначала дождитесь расшифровки, добавьте текст или прикрепите фото доски.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            Button(onClick = onOpenLlmManager) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_ci_download),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Установить модель для конспектов")
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val infoText = buildList {
+                    summaryModelUsed?.takeIf { it.isNotBlank() }?.let { add("Создано: $it") }
+                    if (attachedPhotosCount > 0) add("Фото: $attachedPhotosCount")
+                }.joinToString(" • ").ifBlank { "Структурированный конспект" }
+
+                Text(
+                    text = infoText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenLlmManager,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_settings),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Модель", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = onStartSummarize,
+                        enabled = canSummarize,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_reload),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Пересоздать", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = summaryText,
+                onValueChange = onSummaryEdit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                placeholder = {
+                    Text("Конспект записи...")
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CreateSummaryDialog(
+    activeLlmModelName: String?,
+    activeLlmSupportsVision: Boolean,
+    attachedPhotos: List<String>,
+    hasEnoughTranscript: Boolean,
+    isRegenerate: Boolean,
+    onAddPhotos: (List<Uri>) -> Unit,
+    onRemovePhoto: (String) -> Unit,
+    onOpenLlmManager: () -> Unit,
+    onConfirmStart: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) onAddPhotos(uris)
+    }
+
+    val needsVisionButMissing = attachedPhotos.isNotEmpty() && !activeLlmSupportsVision
+    val canStart = activeLlmModelName != null &&
+        !needsVisionButMissing &&
+        (hasEnoughTranscript || attachedPhotos.isNotEmpty())
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .widthIn(max = 580.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_summary),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isRegenerate) "Пересоздать конспект" else "Создание конспекта",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_close),
+                            contentDescription = "Закрыть",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                // Активная модель LLM
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeLlmModelName ?: "Модель не выбрана",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (activeLlmSupportsVision) {
+                                    "Поддержка фото и формул в LaTeX"
+                                } else {
+                                    "Только текст (без проектора для фото)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onOpenLlmManager,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Text("Сменить", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+
+                // Секция прикрепления фото доски / слайдов
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Фото доски и слайды (${attachedPhotos.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    OutlinedButton(
+                        onClick = { photoPickerLauncher.launch(arrayOf("image/*")) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_image),
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Добавить фото", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+
+                if (attachedPhotos.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Фотографии не прикреплены. Проектор изображений загружаться не будет, конспект сформируется быстрее в чисто текстовом режиме.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                } else {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(attachedPhotos, key = { it }) { path ->
+                            AttachedPhotoThumbnail(
+                                photoPath = path,
+                                onRemove = { onRemovePhoto(path) }
+                            )
+                        }
+                    }
+
+                    if (needsVisionButMissing) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_ci_warning),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Текущая модель не поддерживает фото. Выберите Qwen3.5-2B или Qwen3.5-4B (с Vision) либо уберите фото.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "Модель переведёт формулы и примеры решений с фото в формат LaTeX и объединит их с расшифровкой. При «Сохранить» фото попадут в папку photo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Отмена")
+                    }
+                    Button(
+                        onClick = onConfirmStart,
+                        enabled = canStart
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_summary),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (attachedPhotos.isNotEmpty()) "Создать с фото" else "Создать конспект")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachedPhotoThumbnail(
+    photoPath: String,
+    onRemove: () -> Unit
+) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = photoPath) {
+        value = withContext(Dispatchers.IO) {
+            ImagePreprocessor.decodeThumbnail(File(photoPath), maxSidePx = 220)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(84.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        val loaded = bitmap
+        if (loaded != null) {
+            Image(
+                bitmap = loaded.asImageBitmap(),
+                contentDescription = "Прикреплённое фото",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_ci_image),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(28.dp)
+                    .align(Alignment.Center)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.65f))
+                .clickable { onRemove() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_ci_close),
+                contentDescription = "Удалить фото",
+                tint = Color.White,
+                modifier = Modifier.size(12.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimestampParagraphRow(
+    paragraph: TimestampParagraph,
+    isHighlighted: Boolean,
+    onJump: (Long) -> Unit
+) {
+    val bgColor = if (isHighlighted) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(bgColor)
+            .let { base ->
+                if (paragraph.startMs != null) {
+                    base.clickable { onJump(paragraph.startMs) }
+                } else base
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        if (paragraph.timestampLabel != null && paragraph.startMs != null) {
+            val badgeContentColor = if (isHighlighted) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.secondary
+            }
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_play),
+                        contentDescription = null,
+                        tint = badgeContentColor,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = paragraph.timestampLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = badgeContentColor
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+        }
+
+        Text(
+            text = paragraph.content,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+private fun parseTimestampedParagraphs(rawText: String): List<TimestampParagraph> {
+    if (rawText.isBlank()) return emptyList()
+    val blocks = rawText.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
+    return blocks.map { block ->
+        val match = TIMESTAMP_LINE_REGEX.matchEntire(block)
+        if (match != null) {
+            val timeStr = match.groupValues[1]
+            val body = match.groupValues[2].trim()
+            TimestampParagraph(
+                timestampLabel = timeStr,
+                startMs = parseTimestampToMs(timeStr),
+                content = body
+            )
+        } else {
+            TimestampParagraph(
+                timestampLabel = null,
+                startMs = null,
+                content = block
+            )
+        }
+    }
+}
+
+private fun parseTimestampToMs(timeStr: String): Long? {
+    val parts = timeStr.split(":").mapNotNull { it.toLongOrNull() }
+    return when (parts.size) {
+        2 -> (parts[0] * 60L + parts[1]) * 1000L
+        3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
+        else -> null
+    }
+}

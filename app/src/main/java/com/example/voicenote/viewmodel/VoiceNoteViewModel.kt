@@ -1,0 +1,704 @@
+package com.example.voicenote.viewmodel
+
+import android.Manifest
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.IBinder
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.voicenote.VoiceNoteApp
+import com.example.voicenote.asr.AsrModelPresets
+import com.example.voicenote.asr.EngineState
+import com.example.voicenote.asr.HuggingFacePreset
+import com.example.voicenote.asr.InstalledAsrModel
+import com.example.voicenote.asr.ModelTransferState
+import com.example.voicenote.asr.SherpaAsrEngine
+import com.example.voicenote.audio.AudioPlaybackState
+import com.example.voicenote.audio.NoteAudioPlayer
+import com.example.voicenote.audio.WavStreamReader
+import com.example.voicenote.data.NoteStatus
+import com.example.voicenote.data.VoiceNote
+import com.example.voicenote.llm.InstalledLlmModel
+import com.example.voicenote.llm.LlmHuggingFacePreset
+import com.example.voicenote.llm.LlmTransferState
+import com.example.voicenote.service.RecordingService
+import com.example.voicenote.service.TranscriptionWorkItem
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VoiceNoteViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val voiceApp = application as VoiceNoteApp
+    private val noteRepository = voiceApp.noteRepository
+    private val modelManager = voiceApp.modelManager
+    private val asrEngine = voiceApp.asrEngine
+    private val llmModelManager = voiceApp.llmModelManager
+    private val audioImporter = voiceApp.audioImporter
+    private val transcriptionCoordinator = voiceApp.transcriptionCoordinator
+    private val audioPlayer = NoteAudioPlayer(viewModelScope)
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    val notes: StateFlow<List<VoiceNote>> = _searchQuery
+        .flatMapLatest { query -> noteRepository.observeNotes(query) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _selectedNoteId = MutableStateFlow<String?>(null)
+    val selectedNoteId: StateFlow<String?> = _selectedNoteId.asStateFlow()
+
+    private val _isRecording = MutableStateFlow(false)
+    val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
+
+    private val _isPaused = MutableStateFlow(false)
+    val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
+
+    private val _audioLevel = MutableStateFlow(0f)
+    val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
+
+    val isTranscribing: StateFlow<Boolean> = transcriptionCoordinator.isTranscribing
+    val transcriptionStatusText: StateFlow<String?> = transcriptionCoordinator.statusText
+    val transcriptionProgress: StateFlow<Float?> = transcriptionCoordinator.progress
+    val summarizingNoteId: StateFlow<String?> = transcriptionCoordinator.summarizingNoteId
+
+    private val _localUiMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val uiMessages = merge(_localUiMessages.asSharedFlow(), transcriptionCoordinator.uiMessages)
+
+    private val _durationText = MutableStateFlow("00:00")
+    val durationText: StateFlow<String> = _durationText.asStateFlow()
+
+    private val _showModelManager = MutableStateFlow(false)
+    val showModelManager: StateFlow<Boolean> = _showModelManager.asStateFlow()
+
+    private val _modelManagerInitialTab = MutableStateFlow(0)
+    val modelManagerInitialTab: StateFlow<Int> = _modelManagerInitialTab.asStateFlow()
+
+    val installedModels: StateFlow<List<InstalledAsrModel>> = modelManager.installedModels
+    val activeModelId: StateFlow<String?> = modelManager.activeModelId
+    val modelTransferState: StateFlow<ModelTransferState> = modelManager.transferState
+    val modelsWithUpdates: StateFlow<Set<String>> = modelManager.modelsWithUpdates
+    val isCheckingModelUpdates: StateFlow<Boolean> = modelManager.isCheckingUpdates
+    val lastModelUpdateCheckMs: StateFlow<Long> = modelManager.lastUpdateCheckMs
+    val engineState: StateFlow<EngineState> = asrEngine.engineState
+
+    val installedLlmModels: StateFlow<List<InstalledLlmModel>> = llmModelManager.installedModels
+    val activeLlmModelId: StateFlow<String?> = llmModelManager.activeModelId
+    val llmTransferState: StateFlow<LlmTransferState> = llmModelManager.transferState
+
+    val playbackState: StateFlow<AudioPlaybackState> = audioPlayer.state
+
+    private val appPrefs = application.getSharedPreferences("asr_model_prefs", Context.MODE_PRIVATE)
+    private val _keepScreenOnTranscribing = MutableStateFlow(
+        appPrefs.getBoolean("keep_screen_on_transcribing", false)
+    )
+    val keepScreenOnTranscribing: StateFlow<Boolean> = _keepScreenOnTranscribing.asStateFlow()
+
+    private var modelDownloadJob: Job? = null
+    private var llmDownloadJob: Job? = null
+    private var liveStreamingJob: Job? = null
+    private var activeLiveSession: SherpaAsrEngine.LiveVadSession? = null
+    private var titleAutosaveJob: Job? = null
+    private var textAutosaveJob: Job? = null
+    private var summaryAutosaveJob: Job? = null
+
+    private val _boundService = MutableStateFlow<RecordingService?>(null)
+    private var isBound = false
+    private var serviceJob: Job? = null
+    private var activeRecordingNoteId: String? = null
+    private var activeRecordingWavFile: File? = null
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val binder = service as RecordingService.RecordingBinder
+            val recService = binder.getService()
+            _boundService.value = recService
+            isBound = true
+
+            serviceJob?.cancel()
+            serviceJob = viewModelScope.launch {
+                launch {
+                    recService.isRecording.collect { recording ->
+                        _isRecording.value = recording
+                    }
+                }
+                launch {
+                    recService.isPaused.collect { paused ->
+                        _isPaused.value = paused
+                    }
+                }
+                launch {
+                    recService.audioLevel.collect { level ->
+                        _audioLevel.value = level
+                    }
+                }
+                launch {
+                    recService.durationSeconds.collect { seconds ->
+                        if (!isTranscribing.value) {
+                            val mins = seconds / 60
+                            val secs = seconds % 60
+                            _durationText.value = String.format(Locale.US, "%02d:%02d", mins, secs)
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            _boundService.value = null
+            isBound = false
+            serviceJob?.cancel()
+        }
+    }
+
+    init {
+        bindRecordingService()
+        viewModelScope.launch {
+            transcriptionCoordinator.createdNoteEvents.collect { createdId ->
+                _selectedNoteId.value = createdId
+            }
+        }
+    }
+
+    private fun bindRecordingService() {
+        val intent = Intent(getApplication(), RecordingService::class.java)
+        getApplication<Application>().bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun selectNote(id: String?) {
+        _selectedNoteId.value = id
+    }
+
+    fun createEmptyNote() {
+        viewModelScope.launch {
+            val newNote = VoiceNote(
+                title = "",
+                text = "",
+                status = NoteStatus.READY.name
+            )
+            noteRepository.upsertNote(newNote)
+            _selectedNoteId.value = newNote.id
+        }
+    }
+
+    // Аудиоплеер
+    fun togglePlayAudio(audioPath: String) {
+        if (_isRecording.value) return
+        audioPlayer.togglePlayPause(audioPath)
+    }
+
+    fun seekAudioTo(audioPath: String, targetMs: Long) {
+        if (_isRecording.value) return
+        audioPlayer.seekTo(audioPath, targetMs)
+    }
+
+    fun playAudioFromTimestamp(audioPath: String, targetMs: Long) {
+        if (_isRecording.value) return
+        audioPlayer.playFromTimestamp(audioPath, targetMs)
+    }
+
+    fun skipAudioRelative(audioPath: String, deltaMs: Long) {
+        if (_isRecording.value) return
+        audioPlayer.skipRelative(audioPath, deltaMs)
+    }
+
+    fun cyclePlaybackSpeed() {
+        audioPlayer.cycleSpeed()
+    }
+
+    // Менеджер моделей и обновления
+    fun openModelManager(initialTab: Int = 0) {
+        modelManager.clearTransferError()
+        llmModelManager.clearTransferError()
+        _modelManagerInitialTab.value = initialTab
+        _showModelManager.value = true
+    }
+
+    fun closeModelManager() {
+        _showModelManager.value = false
+    }
+
+    // Модели LLM для создания конспектов (строго on-demand, не загружаются до нажатия «Создать конспект»)
+    fun selectLlmModel(modelId: String) {
+        llmModelManager.selectModel(modelId)
+    }
+
+    fun deleteInstalledLlmModel(modelId: String) {
+        viewModelScope.launch {
+            llmModelManager.deleteModel(modelId)
+        }
+    }
+
+    fun downloadLlmPreset(preset: LlmHuggingFacePreset) {
+        if (llmDownloadJob?.isActive == true) return
+        llmDownloadJob = viewModelScope.launch {
+            llmModelManager.downloadPreset(preset)
+        }
+    }
+
+    fun downloadCustomLlmRepo(repoInput: String) {
+        if (llmDownloadJob?.isActive == true) return
+        llmDownloadJob = viewModelScope.launch {
+            llmModelManager.downloadCustomHuggingFaceRepo(repoInput)
+        }
+    }
+
+    fun importLlmGgufFiles(uris: List<Uri>) {
+        if (llmDownloadJob?.isActive == true || uris.isEmpty()) return
+        llmDownloadJob = viewModelScope.launch {
+            llmModelManager.importFromGgufUris(uris)
+        }
+    }
+
+    fun cancelLlmDownload() {
+        llmDownloadJob?.cancel()
+        llmDownloadJob = null
+    }
+
+    fun attachPhotosToNote(noteId: String, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            noteRepository.addPhotosToNote(noteId, uris)
+        }
+    }
+
+    fun removePhotoFromNote(noteId: String, photoPath: String) {
+        viewModelScope.launch {
+            noteRepository.removePhotoFromNote(noteId, photoPath)
+        }
+    }
+
+    /**
+     * Запускает локальную генерацию конспекта по расшифрованной заметке и опциональным фото
+     * (только по нажатию пользователя; без фото проектор mmproj не загружается).
+     */
+    fun summarizeNote(
+        noteId: String,
+        currentTitle: String? = null,
+        currentText: String? = null,
+        photoPaths: List<String>? = null
+    ) {
+        if (_isRecording.value || isTranscribing.value) {
+            _localUiMessages.tryEmit("Дождитесь завершения текущей записи или обработки")
+            return
+        }
+
+        val activeLlm = llmModelManager.getActiveModel()
+        if (activeLlm == null) {
+            openModelManager(initialTab = 1)
+            return
+        }
+
+        viewModelScope.launch {
+            val existing = noteRepository.getNoteById(noteId) ?: return@launch
+            val resolvedTitle = currentTitle ?: existing.title
+            val resolvedText = currentText ?: existing.text
+            val resolvedPhotos = (photoPaths ?: existing.photoPathList())
+                .filter { File(it).exists() }
+
+            if (resolvedPhotos.isNotEmpty() && !activeLlm.supportsVision) {
+                _localUiMessages.tryEmit(
+                    "Выбранная модель не поддерживает фото. Установите Qwen3.5-2B или Qwen3.5-4B (с Vision)"
+                )
+                openModelManager(initialTab = 1)
+                return@launch
+            }
+
+            if (resolvedTitle != existing.title || resolvedText != existing.text) {
+                noteRepository.upsertNote(
+                    existing.copy(
+                        title = resolvedTitle,
+                        text = resolvedText,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            if (resolvedText.trim().length < 30 && resolvedPhotos.isEmpty()) {
+                _localUiMessages.tryEmit("Для создания конспекта нужен текст расшифровки или прикреплённые фото")
+                return@launch
+            }
+
+            transcriptionCoordinator.enqueueAndStartService(
+                context = getApplication(),
+                items = listOf(
+                    TranscriptionWorkItem.SummarizeNoteItem(
+                        noteId = existing.id,
+                        noteTitle = resolvedTitle.ifBlank { "Заметка" },
+                        sourceText = resolvedText,
+                        photoPaths = resolvedPhotos
+                    )
+                )
+            )
+        }
+    }
+
+    fun checkModelUpdatesNow() {
+        viewModelScope.launch {
+            modelManager.checkForModelUpdates()
+        }
+    }
+
+    fun setKeepScreenOnTranscribing(enabled: Boolean) {
+        _keepScreenOnTranscribing.value = enabled
+        appPrefs.edit().putBoolean("keep_screen_on_transcribing", enabled).apply()
+    }
+
+    fun updateInstalledModel(model: InstalledAsrModel) {
+        if (modelDownloadJob?.isActive == true) return
+        val matchingPreset = AsrModelPresets.presets.firstOrNull { it.id == model.id }
+        if (matchingPreset != null) {
+            downloadPresetModel(matchingPreset)
+            return
+        }
+        val repo = model.sourceRepo ?: return
+        modelDownloadJob = viewModelScope.launch {
+            val result = modelManager.downloadFromHuggingFace(
+                repoId = repo,
+                targetFolderId = model.id,
+                displayName = model.displayName,
+                architectureHint = model.architecture
+            )
+            result.onSuccess { installed ->
+                asrEngine.loadModel(installed)
+            }
+        }
+    }
+
+    fun activateModel(modelId: String) {
+        val chosen = modelManager.selectModel(modelId) ?: return
+        viewModelScope.launch {
+            asrEngine.loadModel(chosen)
+        }
+    }
+
+    fun deleteInstalledModel(modelId: String) {
+        viewModelScope.launch {
+            val nextActive = modelManager.deleteModel(modelId)
+            asrEngine.loadModel(nextActive)
+        }
+    }
+
+    fun downloadPresetModel(preset: HuggingFacePreset) {
+        if (modelDownloadJob?.isActive == true) return
+        modelDownloadJob = viewModelScope.launch {
+            val result = modelManager.downloadPreset(preset)
+            result.onSuccess { installed ->
+                asrEngine.loadModel(installed)
+            }
+        }
+    }
+
+    fun downloadCustomRepoModel(repoInput: String) {
+        if (modelDownloadJob?.isActive == true) return
+        modelDownloadJob = viewModelScope.launch {
+            val result = modelManager.downloadCustomHuggingFaceRepo(repoInput)
+            result.onSuccess { installed ->
+                asrEngine.loadModel(installed)
+            }
+        }
+    }
+
+    fun cancelModelDownload() {
+        modelDownloadJob?.cancel()
+        modelDownloadJob = null
+    }
+
+    fun importModelFromZip(uri: Uri) {
+        if (modelDownloadJob?.isActive == true) return
+        modelDownloadJob = viewModelScope.launch {
+            val result = modelManager.importFromZipUri(uri)
+            result.onSuccess { installed ->
+                asrEngine.loadModel(installed)
+            }
+        }
+    }
+
+    fun importModelFromFiles(uris: List<Uri>) {
+        if (modelDownloadJob?.isActive == true || uris.isEmpty()) return
+        modelDownloadJob = viewModelScope.launch {
+            val result = modelManager.importFromMultipleFiles(uris)
+            result.onSuccess { installed ->
+                asrEngine.loadModel(installed)
+            }
+        }
+    }
+
+    /**
+     * Отправляет выбранные аудиофайлы в Foreground-сервис TranscriptionService,
+     * который продолжает декодирование и расшифровку даже при свёрнутом приложении и выключенном экране.
+     */
+    fun importAudioFiles(uris: List<Uri>) {
+        if (uris.isEmpty() || _isRecording.value) return
+
+        if (engineState.value !is EngineState.Ready) {
+            openModelManager()
+        }
+
+        val resolver = getApplication<Application>().contentResolver
+        uris.forEach { uri ->
+            runCatching {
+                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+
+        val workItems = uris.mapIndexed { idx, uri ->
+            TranscriptionWorkItem.ImportUriItem(
+                uri = uri,
+                batchIndex = idx + 1,
+                batchTotal = uris.size
+            )
+        }
+        transcriptionCoordinator.enqueueAndStartService(getApplication(), workItems)
+    }
+
+    fun retranscribeNote(noteId: String) {
+        if (_isRecording.value || isTranscribing.value) return
+        if (engineState.value !is EngineState.Ready) {
+            openModelManager()
+            return
+        }
+
+        viewModelScope.launch {
+            val existing = noteRepository.getNoteById(noteId) ?: return@launch
+            val path = existing.audioPath ?: return@launch
+            val wavFile = File(path)
+            if (!wavFile.exists()) {
+                noteRepository.upsertNote(
+                    existing.copy(
+                        text = "${existing.text}\n\n[Исходный аудиофайл не найден на диске]".trim(),
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                return@launch
+            }
+
+            transcriptionCoordinator.enqueueAndStartService(
+                context = getApplication(),
+                items = listOf(
+                    TranscriptionWorkItem.TranscribeWavItem(
+                        noteId = existing.id,
+                        wavFile = wavFile,
+                        durationMs = existing.durationMs,
+                        labelName = existing.title.ifBlank { "Заметка" },
+                        isRetranscribe = true
+                    )
+                )
+            )
+        }
+    }
+
+    fun cancelTranscription() {
+        transcriptionCoordinator.requestCancelAll()
+    }
+
+    /**
+     * Потоковая запись с микрофона в WAV на диск + живая расшифровка фраз прямо во время речи.
+     */
+    fun startRecording() {
+        if (_isRecording.value || isTranscribing.value) return
+        val readyEngine = engineState.value as? EngineState.Ready
+        if (readyEngine == null) {
+            openModelManager()
+            return
+        }
+
+        val context = getApplication<Application>()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return
+        }
+
+        audioPlayer.stop()
+        _durationText.value = "00:00"
+
+        val note = VoiceNote(
+            title = "Запись идёт...",
+            text = "Говорите: готовые предложения с таймкодами будут появляться здесь прямо по ходу записи...",
+            status = NoteStatus.RECORDING.name,
+            modelUsed = readyEngine.model.displayName
+        )
+        val outWavFile = audioImporter.createTargetWavFile(note.id)
+        val noteWithPath = note.copy(audioPath = outWavFile.absolutePath)
+
+        activeRecordingNoteId = noteWithPath.id
+        activeRecordingWavFile = outWavFile
+        _selectedNoteId.value = noteWithPath.id
+
+        viewModelScope.launch {
+            noteRepository.upsertNote(noteWithPath)
+        }
+
+        if (!isBound) {
+            bindRecordingService()
+        }
+
+        val session = asrEngine.createLiveSession(includeTimestamps = true)
+        activeLiveSession = session
+        val targetId = noteWithPath.id
+
+        liveStreamingJob?.cancel()
+        liveStreamingJob = viewModelScope.launch {
+            _boundService
+                .filterNotNull()
+                .flatMapLatest { svc -> svc.pcmChunkFlow }
+                .collect { chunk ->
+                    val partialTranscript = session.acceptPcmChunk(chunk)
+                    if (!partialTranscript.isNullOrBlank()) {
+                        noteRepository.updateText(targetId, partialTranscript)
+                    }
+                }
+        }
+
+        val intent = Intent(context, RecordingService::class.java).apply {
+            action = RecordingService.ACTION_START
+            putExtra(RecordingService.EXTRA_OUTPUT_PATH, outWavFile.absolutePath)
+        }
+        ContextCompat.startForegroundService(context, intent)
+    }
+
+    fun togglePauseRecording() {
+        val svc = _boundService.value ?: return
+        if (!_isRecording.value) return
+        if (_isPaused.value) {
+            svc.resumeRecording()
+        } else {
+            svc.pauseRecording()
+        }
+    }
+
+    fun stopRecording() {
+        if (!_isRecording.value) return
+
+        val targetNoteId = activeRecordingNoteId ?: _selectedNoteId.value
+        val expectedWavFile = activeRecordingWavFile
+        val liveSession = activeLiveSession
+        val streamingJob = liveStreamingJob
+
+        activeRecordingNoteId = null
+        activeRecordingWavFile = null
+        activeLiveSession = null
+        liveStreamingJob = null
+
+        val completed = _boundService.value?.stopAndFinalizeRecording() ?: run {
+            val stopIntent = Intent(getApplication(), RecordingService::class.java).apply {
+                action = RecordingService.ACTION_STOP
+            }
+            getApplication<Application>().startService(stopIntent)
+            null
+        }
+
+        val wavFile = completed?.wavFile ?: expectedWavFile
+        val wavDurationMs = when {
+            completed != null && completed.durationMs > 0L -> completed.durationMs
+            wavFile != null && wavFile.exists() -> WavStreamReader.inspectWav(wavFile)?.durationMs ?: 0L
+            else -> 0L
+        }
+
+        _durationText.value = "00:00"
+
+        // Финализацию расшифровки передаём в Foreground-сервис TranscriptionService
+        transcriptionCoordinator.enqueueAndStartService(
+            context = getApplication(),
+            items = listOf(
+                TranscriptionWorkItem.FinalizeRecordingItem(
+                    noteId = targetNoteId,
+                    liveSession = liveSession,
+                    streamingJob = streamingJob,
+                    wavFile = wavFile,
+                    wavDurationMs = wavDurationMs
+                )
+            )
+        )
+    }
+
+    fun onNoteTitleEdited(id: String, newTitle: String) {
+        titleAutosaveJob?.cancel()
+        titleAutosaveJob = viewModelScope.launch {
+            delay(350L)
+            noteRepository.updateTitle(id, newTitle)
+        }
+    }
+
+    fun onNoteTextEdited(id: String, newText: String) {
+        textAutosaveJob?.cancel()
+        textAutosaveJob = viewModelScope.launch {
+            delay(400L)
+            noteRepository.updateText(id, newText)
+        }
+    }
+
+    fun onNoteSummaryEdited(id: String, newSummary: String) {
+        summaryAutosaveJob?.cancel()
+        summaryAutosaveJob = viewModelScope.launch {
+            delay(400L)
+            noteRepository.updateSummaryText(id, newSummary)
+        }
+    }
+
+    fun flushNoteEdits(id: String, title: String, text: String, summary: String? = null) {
+        titleAutosaveJob?.cancel()
+        textAutosaveJob?.cancel()
+        summaryAutosaveJob?.cancel()
+        viewModelScope.launch {
+            val existing = noteRepository.getNoteById(id) ?: return@launch
+            val targetSummary = summary ?: existing.summary
+            if (existing.title != title || existing.text != text || existing.summary != targetSummary) {
+                noteRepository.upsertNote(
+                    existing.copy(
+                        title = title,
+                        text = text,
+                        summary = targetSummary,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    fun deleteNote(id: String) {
+        titleAutosaveJob?.cancel()
+        textAutosaveJob?.cancel()
+        summaryAutosaveJob?.cancel()
+        if (_selectedNoteId.value == id) {
+            _selectedNoteId.value = null
+        }
+        viewModelScope.launch {
+            val existing = noteRepository.getNoteById(id)
+            audioPlayer.stopIfMatching(existing?.audioPath)
+            noteRepository.deleteNote(id)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        audioPlayer.release()
+        if (isBound) {
+            runCatching { getApplication<Application>().unbindService(serviceConnection) }
+        }
+        serviceJob?.cancel()
+    }
+}

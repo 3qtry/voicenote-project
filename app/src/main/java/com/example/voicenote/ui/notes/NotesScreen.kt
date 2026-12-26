@@ -1,0 +1,874 @@
+package com.example.voicenote.ui.notes
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.example.voicenote.R
+import com.example.voicenote.asr.EngineState
+import com.example.voicenote.data.VoiceNote
+import com.example.voicenote.ui.components.AudioWaveform
+import com.example.voicenote.ui.models.ModelManagerDialog
+import com.example.voicenote.viewmodel.VoiceNoteViewModel
+
+@Composable
+fun NotesScreen(
+    viewModel: VoiceNoteViewModel,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val notes by viewModel.notes.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsState()
+    val selectedNoteId by viewModel.selectedNoteId.collectAsState()
+    val isRecording by viewModel.isRecording.collectAsState()
+    val isPaused by viewModel.isPaused.collectAsState()
+    val audioLevel by viewModel.audioLevel.collectAsState()
+    val isTranscribing by viewModel.isTranscribing.collectAsState()
+    val durationText by viewModel.durationText.collectAsState()
+    val transcriptionStatusText by viewModel.transcriptionStatusText.collectAsState()
+    val transcriptionProgress by viewModel.transcriptionProgress.collectAsState()
+    val summarizingNoteId by viewModel.summarizingNoteId.collectAsState()
+    val playbackState by viewModel.playbackState.collectAsState()
+
+    val installedModels by viewModel.installedModels.collectAsState()
+    val activeModelId by viewModel.activeModelId.collectAsState()
+    val engineState by viewModel.engineState.collectAsState()
+    val modelTransferState by viewModel.modelTransferState.collectAsState()
+    val modelsWithUpdates by viewModel.modelsWithUpdates.collectAsState()
+    val isCheckingModelUpdates by viewModel.isCheckingModelUpdates.collectAsState()
+    val lastModelUpdateCheckMs by viewModel.lastModelUpdateCheckMs.collectAsState()
+    val keepScreenOnTranscribing by viewModel.keepScreenOnTranscribing.collectAsState()
+    val showModelManager by viewModel.showModelManager.collectAsState()
+    val modelManagerInitialTab by viewModel.modelManagerInitialTab.collectAsState()
+
+    val installedLlmModels by viewModel.installedLlmModels.collectAsState()
+    val activeLlmModelId by viewModel.activeLlmModelId.collectAsState()
+    val llmTransferState by viewModel.llmTransferState.collectAsState()
+    val activeLlmModel = installedLlmModels.firstOrNull { it.id == activeLlmModelId }
+    val activeLlmModelName = activeLlmModel?.displayName
+    val activeLlmSupportsVision = activeLlmModel?.supportsVision == true
+
+    var isSidebarExpanded by rememberSaveable { mutableStateOf(true) }
+    var askedNotificationPermOnce by rememberSaveable { mutableStateOf(false) }
+
+    // При включённой опции удерживает экран активным на время пакетной расшифровки,
+    // чтобы HarmonyOS не сбрасывала процесс с производительных ядер на энергоэффективные
+    DisposableEffect(isTranscribing, keepScreenOnTranscribing) {
+        val window = (context as? Activity)?.window
+        if (isTranscribing && keepScreenOnTranscribing) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    val selectedNote = notes.find { it.id == selectedNoteId }
+    val isEngineReady = engineState is EngineState.Ready
+    val hasModelUpdates = modelsWithUpdates.isNotEmpty()
+
+    val notificationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    // На Android 13+ запрашиваем разрешение на уведомления для прогресс-бара и сигнала готовности расшифровки
+    LaunchedEffect(Unit) {
+        if (!askedNotificationPermOnce && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            askedNotificationPermOnce = true
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.uiMessages.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val permissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grantResults ->
+        val micGranted = grantResults[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (micGranted) {
+            viewModel.startRecording()
+        } else {
+            Toast.makeText(context, "Для записи необходим доступ к микрофону", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val audioImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.importAudioFiles(uris)
+        }
+    }
+
+    val launchAudioPicker = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        audioImportLauncher.launch(arrayOf("audio/*"))
+    }
+
+    val requestStartOrStopRecording = {
+        if (isRecording) {
+            viewModel.stopRecording()
+        } else if (!isEngineReady) {
+            viewModel.openModelManager()
+        } else {
+            val needed = mutableListOf<String>()
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                needed += Manifest.permission.RECORD_AUDIO
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                needed += Manifest.permission.POST_NOTIFICATIONS
+            }
+
+            if (needed.isEmpty()) {
+                viewModel.startRecording()
+            } else {
+                permissionsLauncher.launch(needed.toTypedArray())
+            }
+        }
+    }
+
+    if (showModelManager) {
+        ModelManagerDialog(
+            initialTab = modelManagerInitialTab,
+            installedModels = installedModels,
+            activeModelId = activeModelId,
+            modelsWithUpdates = modelsWithUpdates,
+            isCheckingUpdates = isCheckingModelUpdates,
+            lastUpdateCheckMs = lastModelUpdateCheckMs,
+            keepScreenOnTranscribing = keepScreenOnTranscribing,
+            engineState = engineState,
+            transferState = modelTransferState,
+            installedLlmModels = installedLlmModels,
+            activeLlmModelId = activeLlmModelId,
+            llmTransferState = llmTransferState,
+            onSelectModel = { viewModel.activateModel(it) },
+            onUpdateInstalledModel = { viewModel.updateInstalledModel(it) },
+            onDeleteModel = { viewModel.deleteInstalledModel(it) },
+            onCheckUpdatesNow = { viewModel.checkModelUpdatesNow() },
+            onToggleKeepScreenOn = { viewModel.setKeepScreenOnTranscribing(it) },
+            onDownloadPreset = { viewModel.downloadPresetModel(it) },
+            onDownloadCustomRepo = { viewModel.downloadCustomRepoModel(it) },
+            onCancelTransfer = { viewModel.cancelModelDownload() },
+            onImportZip = { viewModel.importModelFromZip(it) },
+            onImportFiles = { viewModel.importModelFromFiles(it) },
+            onSelectLlmModel = { viewModel.selectLlmModel(it) },
+            onDeleteLlmModel = { viewModel.deleteInstalledLlmModel(it) },
+            onDownloadLlmPreset = { viewModel.downloadLlmPreset(it) },
+            onDownloadCustomLlmRepo = { viewModel.downloadCustomLlmRepo(it) },
+            onImportLlmGgufFiles = { viewModel.importLlmGgufFiles(it) },
+            onCancelLlmTransfer = { viewModel.cancelLlmDownload() },
+            onDismiss = { viewModel.closeModelManager() }
+        )
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize()
+    ) { paddingValues ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+        ) {
+            val isCompactWindow = maxWidth < 640.dp
+            val sidebarWidth: Dp = if (maxWidth >= 900.dp) 350.dp else 305.dp
+
+            BackHandler(enabled = isCompactWindow && selectedNote != null) {
+                viewModel.selectNote(null)
+            }
+
+            if (isCompactWindow) {
+                if (selectedNote == null) {
+                    NotesSidebarPane(
+                        notes = notes,
+                        selectedNoteId = selectedNoteId,
+                        searchQuery = searchQuery,
+                        engineState = engineState,
+                        hasModelUpdates = hasModelUpdates,
+                        isEngineReady = isEngineReady,
+                        isRecording = isRecording,
+                        isPaused = isPaused,
+                        audioLevel = audioLevel,
+                        isTranscribing = isTranscribing,
+                        durationText = durationText,
+                        transcriptionStatusText = transcriptionStatusText,
+                        transcriptionProgress = transcriptionProgress,
+                        onSearchQueryChange = { viewModel.setSearchQuery(it) },
+                        onSelectNote = { viewModel.selectNote(it) },
+                        onCreateEmptyNote = { viewModel.createEmptyNote() },
+                        onImportAudio = launchAudioPicker,
+                        onOpenModelManager = { viewModel.openModelManager() },
+                        onStartOrStopRecording = requestStartOrStopRecording,
+                        onTogglePauseRecording = { viewModel.togglePauseRecording() },
+                        onCancelTranscription = { viewModel.cancelTranscription() },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (isRecording) {
+                            CompactLiveRecordingStrip(
+                                isPaused = isPaused,
+                                audioLevel = audioLevel,
+                                durationText = durationText,
+                                onTogglePause = { viewModel.togglePauseRecording() },
+                                onStop = { viewModel.stopRecording() }
+                            )
+                        }
+                        NoteEditor(
+                            note = selectedNote,
+                            isCompactWindow = true,
+                            isSidebarVisible = false,
+                            onToggleSidebar = {},
+                            onBackToList = { viewModel.selectNote(null) },
+                            isBusyTranscribing = isTranscribing,
+                            isSummarizingThisNote = summarizingNoteId == selectedNote.id,
+                            summarizingStatusText = transcriptionStatusText,
+                            summarizingProgress = transcriptionProgress,
+                            activeLlmModelName = activeLlmModelName,
+                            activeLlmSupportsVision = activeLlmSupportsVision,
+                            playbackState = playbackState,
+                            onTitleChange = { id, newTitle -> viewModel.onNoteTitleEdited(id, newTitle) },
+                            onTextChange = { id, newText -> viewModel.onNoteTextEdited(id, newText) },
+                            onSummaryChange = { id, newSummary -> viewModel.onNoteSummaryEdited(id, newSummary) },
+                            onFlushSave = { id, title, text, summary -> viewModel.flushNoteEdits(id, title, text, summary) },
+                            onRetranscribe = { id -> viewModel.retranscribeNote(id) },
+                            onAttachPhotos = { noteId, uris -> viewModel.attachPhotosToNote(noteId, uris) },
+                            onRemovePhoto = { noteId, path -> viewModel.removePhotoFromNote(noteId, path) },
+                            onSummarizeNote = { id, curTitle, curText, photos ->
+                                viewModel.summarizeNote(id, curTitle, curText, photos)
+                            },
+                            onCancelBackgroundWork = { viewModel.cancelTranscription() },
+                            onTogglePlayAudio = { path -> viewModel.togglePlayAudio(path) },
+                            onSeekAudioTo = { path, ms -> viewModel.seekAudioTo(path, ms) },
+                            onJumpToTimestamp = { path, ms -> viewModel.playAudioFromTimestamp(path, ms) },
+                            onSkipAudioRelative = { path, delta -> viewModel.skipAudioRelative(path, delta) },
+                            onCyclePlaybackSpeed = { viewModel.cyclePlaybackSpeed() },
+                            onImportAudioClick = launchAudioPicker,
+                            onDelete = { viewModel.deleteNote(selectedNote.id) },
+                            onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
+                            onOpenLlmModelManager = { viewModel.openModelManager(initialTab = 1) },
+                            hasInstalledModel = isEngineReady,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        )
+                    }
+                }
+            } else {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    AnimatedVisibility(visible = isSidebarExpanded) {
+                        Row(modifier = Modifier.fillMaxHeight()) {
+                            NotesSidebarPane(
+                                notes = notes,
+                                selectedNoteId = selectedNoteId,
+                                searchQuery = searchQuery,
+                                engineState = engineState,
+                                hasModelUpdates = hasModelUpdates,
+                                isEngineReady = isEngineReady,
+                                isRecording = isRecording,
+                                isPaused = isPaused,
+                                audioLevel = audioLevel,
+                                isTranscribing = isTranscribing,
+                                durationText = durationText,
+                                transcriptionStatusText = transcriptionStatusText,
+                                transcriptionProgress = transcriptionProgress,
+                                onSearchQueryChange = { viewModel.setSearchQuery(it) },
+                                onSelectNote = { viewModel.selectNote(it) },
+                                onCreateEmptyNote = { viewModel.createEmptyNote() },
+                                onImportAudio = launchAudioPicker,
+                                onOpenModelManager = { viewModel.openModelManager() },
+                                onStartOrStopRecording = requestStartOrStopRecording,
+                                onTogglePauseRecording = { viewModel.togglePauseRecording() },
+                                onCancelTranscription = { viewModel.cancelTranscription() },
+                                modifier = Modifier
+                                    .width(sidebarWidth)
+                                    .fillMaxHeight()
+                            )
+                            VerticalDivider(color = MaterialTheme.colorScheme.outline)
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        if (isRecording && !isSidebarExpanded) {
+                            CompactLiveRecordingStrip(
+                                isPaused = isPaused,
+                                audioLevel = audioLevel,
+                                durationText = durationText,
+                                onTogglePause = { viewModel.togglePauseRecording() },
+                                onStop = { viewModel.stopRecording() }
+                            )
+                        }
+
+                        NoteEditor(
+                            note = selectedNote,
+                            isCompactWindow = false,
+                            isSidebarVisible = isSidebarExpanded,
+                            onToggleSidebar = { isSidebarExpanded = !isSidebarExpanded },
+                            onBackToList = {},
+                            isBusyTranscribing = isTranscribing,
+                            isSummarizingThisNote = selectedNote != null && summarizingNoteId == selectedNote.id,
+                            summarizingStatusText = transcriptionStatusText,
+                            summarizingProgress = transcriptionProgress,
+                            activeLlmModelName = activeLlmModelName,
+                            activeLlmSupportsVision = activeLlmSupportsVision,
+                            playbackState = playbackState,
+                            onTitleChange = { id, newTitle -> viewModel.onNoteTitleEdited(id, newTitle) },
+                            onTextChange = { id, newText -> viewModel.onNoteTextEdited(id, newText) },
+                            onSummaryChange = { id, newSummary -> viewModel.onNoteSummaryEdited(id, newSummary) },
+                            onFlushSave = { id, title, text, summary -> viewModel.flushNoteEdits(id, title, text, summary) },
+                            onRetranscribe = { id -> viewModel.retranscribeNote(id) },
+                            onAttachPhotos = { noteId, uris -> viewModel.attachPhotosToNote(noteId, uris) },
+                            onRemovePhoto = { noteId, path -> viewModel.removePhotoFromNote(noteId, path) },
+                            onSummarizeNote = { id, curTitle, curText, photos ->
+                                viewModel.summarizeNote(id, curTitle, curText, photos)
+                            },
+                            onCancelBackgroundWork = { viewModel.cancelTranscription() },
+                            onTogglePlayAudio = { path -> viewModel.togglePlayAudio(path) },
+                            onSeekAudioTo = { path, ms -> viewModel.seekAudioTo(path, ms) },
+                            onJumpToTimestamp = { path, ms -> viewModel.playAudioFromTimestamp(path, ms) },
+                            onSkipAudioRelative = { path, delta -> viewModel.skipAudioRelative(path, delta) },
+                            onCyclePlaybackSpeed = { viewModel.cyclePlaybackSpeed() },
+                            onImportAudioClick = launchAudioPicker,
+                            onDelete = {
+                                if (selectedNote != null) {
+                                    viewModel.deleteNote(selectedNote.id)
+                                }
+                            },
+                            onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
+                            onOpenLlmModelManager = { viewModel.openModelManager(initialTab = 1) },
+                            hasInstalledModel = isEngineReady,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotesSidebarPane(
+    notes: List<VoiceNote>,
+    selectedNoteId: String?,
+    searchQuery: String,
+    engineState: EngineState,
+    hasModelUpdates: Boolean,
+    isEngineReady: Boolean,
+    isRecording: Boolean,
+    isPaused: Boolean,
+    audioLevel: Float,
+    isTranscribing: Boolean,
+    durationText: String,
+    transcriptionStatusText: String?,
+    transcriptionProgress: Float?,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectNote: (String) -> Unit,
+    onCreateEmptyNote: () -> Unit,
+    onImportAudio: () -> Unit,
+    onOpenModelManager: () -> Unit,
+    onStartOrStopRecording: () -> Unit,
+    onTogglePauseRecording: () -> Unit,
+    onCancelTranscription: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "VoiceNote",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = onImportAudio,
+                        enabled = !isRecording,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_import),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Импорт", style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(
+                        onClick = onCreateEmptyNote,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_add),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Текст", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+
+            ModelStatusChip(
+                engineState = engineState,
+                hasModelUpdates = hasModelUpdates,
+                onClick = onOpenModelManager
+            )
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = { Text("Поиск по конспектам...") },
+                singleLine = true,
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_search),
+                        contentDescription = "Поиск",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_close),
+                                contentDescription = "Очистить поиск",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+        Box(modifier = Modifier.weight(1f)) {
+            NoteList(
+                notes = notes,
+                selectedNoteId = selectedNoteId,
+                onNoteClick = onSelectNote
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (isTranscribing) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = transcriptionStatusText ?: "Расшифровка в фоне...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TextButton(
+                        onClick = onCancelTranscription,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Text(
+                            text = "Отмена",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                if (transcriptionProgress != null) {
+                    LinearProgressIndicator(
+                        progress = { transcriptionProgress.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            } else {
+                if (isRecording) {
+                    AudioWaveform(
+                        isRecording = true,
+                        isPaused = isPaused,
+                        audioLevel = audioLevel,
+                        barCount = 26
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onStartOrStopRecording,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = when {
+                                isRecording -> MaterialTheme.colorScheme.error
+                                isEngineReady -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.secondaryContainer
+                            },
+                            contentColor = when {
+                                isRecording -> Color.White
+                                isEngineReady -> MaterialTheme.colorScheme.onPrimary
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                id = if (isRecording) R.drawable.ic_ci_stop else R.drawable.ic_ci_mic
+                            ),
+                            contentDescription = "Record Status",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = when {
+                                isRecording -> "Стоп"
+                                isEngineReady -> "Запись"
+                                engineState is EngineState.Loading -> "Загрузка..."
+                                else -> "Модель..."
+                            }
+                        )
+                    }
+
+                    if (isRecording) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onTogglePauseRecording,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    id = if (isPaused) R.drawable.ic_ci_play else R.drawable.ic_ci_pause
+                                ),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(if (isPaused) "Дальше" else "Пауза")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    if (isRecording || durationText != "00:00") {
+                        Text(
+                            text = if (isPaused) "Пауза $durationText" else durationText,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = if (isPaused) MaterialTheme.colorScheme.secondary
+                                else MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactLiveRecordingStrip(
+    isPaused: Boolean,
+    audioLevel: Float,
+    durationText: String,
+    onTogglePause: () -> Unit,
+    onStop: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isPaused) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_pause),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = durationText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isPaused) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+                )
+            }
+
+            AudioWaveform(
+                isRecording = true,
+                isPaused = isPaused,
+                audioLevel = audioLevel,
+                barCount = 16,
+                modifier = Modifier.weight(1f)
+            )
+
+            OutlinedButton(
+                onClick = onTogglePause,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.height(32.dp)
+            ) {
+                Icon(
+                    painter = painterResource(
+                        id = if (isPaused) R.drawable.ic_ci_play else R.drawable.ic_ci_pause
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(if (isPaused) "Дальше" else "Пауза", style = MaterialTheme.typography.labelSmall)
+            }
+
+            Button(
+                onClick = onStop,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = Color.White
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.height(32.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_ci_stop),
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text("Стоп", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelStatusChip(
+    engineState: EngineState,
+    hasModelUpdates: Boolean,
+    onClick: () -> Unit
+) {
+    val (dotColor, label, containerColor) = when (engineState) {
+        is EngineState.Ready -> Triple(
+            Color(0xFF5DBE7E),
+            "Модель: ${engineState.model.displayName}",
+            MaterialTheme.colorScheme.surfaceVariant
+        )
+        is EngineState.Loading -> Triple(
+            Color(0xFFE0B458),
+            "Загрузка: ${engineState.modelName}...",
+            MaterialTheme.colorScheme.primaryContainer
+        )
+        is EngineState.NoModel -> Triple(
+            Color(0xFFE08C58),
+            "Модель не установлена (нажмите для выбора)",
+            MaterialTheme.colorScheme.primaryContainer
+        )
+        is EngineState.Error -> Triple(
+            MaterialTheme.colorScheme.error,
+            "Ошибка модели (открыть менеджер)",
+            MaterialTheme.colorScheme.errorContainer
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+
+            // Шестерёнка настроек с бейджем уведомления «!» при наличии обновления модели
+            Box(
+                modifier = Modifier.size(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_ci_settings),
+                    contentDescription = "Настроить модель",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                if (hasModelUpdates) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(13.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFE26D4B))
+                            .border(1.2.dp, containerColor, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val cx = size.width / 2f
+                            // Верхний штрих восклицательного знака
+                            drawLine(
+                                color = Color.White,
+                                start = Offset(cx, size.height * 0.24f),
+                                end = Offset(cx, size.height * 0.56f),
+                                strokeWidth = size.width * 0.16f,
+                                cap = StrokeCap.Round
+                            )
+                            // Нижняя точка восклицательного знака
+                            drawCircle(
+                                color = Color.White,
+                                radius = size.width * 0.085f,
+                                center = Offset(cx, size.height * 0.76f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
