@@ -105,4 +105,50 @@ class SummaryTextProcessorTest {
         val trimmed = SummaryTextProcessor.trimAtNaturalBoundary(text, maxChars = 45)
         assertEquals("Первое предложение. Второе предложение.", trimmed)
     }
+
+    @Test
+    fun summaryStyles_generateDistinctTailoredPrompts() {
+        val shortSys = SummaryTextProcessor.systemPromptForStyle(SummaryStyle.SHORT)
+        val mediumSys = SummaryTextProcessor.systemPromptForStyle(SummaryStyle.MEDIUM)
+        val detailedSys = SummaryTextProcessor.systemPromptForStyle(SummaryStyle.DETAILED)
+
+        assertTrue(shortSys.contains("ЗАПРЕЩЕНО использовать маркированные списки"))
+        assertTrue(shortSys.contains("связным текстом"))
+        assertEquals(SummaryTextProcessor.systemPromptUniversal(), mediumSys)
+        assertTrue(detailedSys.contains("подробных учебных конспектов"))
+        assertTrue(detailedSys.contains("Markdown-таблицы"))
+
+        val shortUser = SummaryTextProcessor.buildSinglePassUserPrompt(
+            noteTitle = "Экономика",
+            transcript = "Длинная лекция про инфляцию и ключевую ставку.",
+            style = SummaryStyle.SHORT
+        )
+        assertTrue(shortUser.contains("максимально короткий конспект-выжимку"))
+        assertTrue(shortUser.contains("НЕ используй маркированные списки"))
+        assertFalse(shortUser.contains("## Тема"))
+
+        val detailedUser = SummaryTextProcessor.buildSinglePassUserPrompt(
+            noteTitle = "Экономика",
+            transcript = "Длинная лекция про инфляцию и ключевую ставку.",
+            visualMaterialsMarkdown = "### Фото 1\n$$\\pi = \\frac{P_t - P_{t-1}}{P_{t-1}}$$",
+            style = SummaryStyle.DETAILED
+        )
+        assertTrue(detailedUser.contains("максимально подробный, развёрнутый учебный конспект"))
+        assertTrue(detailedUser.contains("## Тема и контекст"))
+        assertTrue(detailedUser.contains("## Формулы и примеры решений"))
+        assertTrue(detailedUser.contains("## Ключевые понятия"))
+
+        val shortMap = SummaryTextProcessor.buildMapChunkUserPrompt(1, 3, "Фрагмент", SummaryStyle.SHORT)
+        val detailedMap = SummaryTextProcessor.buildMapChunkUserPrompt(1, 3, "Фрагмент", SummaryStyle.DETAILED)
+        assertTrue(shortMap.contains("без списков"))
+        assertTrue(detailedMap.contains("4–7 абзацев"))
+
+        val shortReduce = SummaryTextProcessor.buildReduceUserPrompt("Тема", "Сводка", null, SummaryStyle.SHORT)
+        val detailedReduce = SummaryTextProcessor.buildReduceUserPrompt("Тема", "Сводка", null, SummaryStyle.DETAILED)
+        assertTrue(shortReduce.contains("максимально короткий цельный конспект-выжимку"))
+        assertTrue(detailedReduce.contains("максимально подробный, развёрнутый учебный конспект"))
+
+        assertTrue(SummaryTextProcessor.continuationUserPrompt(SummaryStyle.SHORT).contains("без списков"))
+        assertTrue(SummaryTextProcessor.continuationUserPrompt(SummaryStyle.DETAILED).contains("подробный конспект"))
+    }
 }

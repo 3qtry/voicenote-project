@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,8 +36,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -45,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,12 +57,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,8 +84,10 @@ import com.example.voicenote.audio.AudioPlaybackState
 import com.example.voicenote.data.NoteStatus
 import com.example.voicenote.data.VoiceNote
 import com.example.voicenote.llm.ImagePreprocessor
+import com.example.voicenote.llm.SummaryStyle
 import com.example.voicenote.ui.components.ActionToolbar
 import com.example.voicenote.ui.components.AudioPlayerCard
+import com.example.voicenote.ui.components.SummaryMarkdownWebView
 import com.example.voicenote.util.NoteExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,6 +104,11 @@ private enum class EditorViewTab {
     TIMESTAMPS,
     TRANSCRIPT,
     SUMMARY
+}
+
+private enum class SummaryDisplayMode {
+    PREVIEW,
+    EDITOR
 }
 
 private val TIMESTAMP_LINE_REGEX = Regex("^\\[(\\d{1,2}:\\d{2}(?::\\d{2})?)]\\s*(.*)$", RegexOption.DOT_MATCHES_ALL)
@@ -121,7 +135,7 @@ fun NoteEditor(
     onRetranscribe: (id: String) -> Unit,
     onAttachPhotos: (noteId: String, uris: List<Uri>) -> Unit,
     onRemovePhoto: (noteId: String, photoPath: String) -> Unit,
-    onSummarizeNote: (id: String, currentTitle: String, currentText: String, photoPaths: List<String>) -> Unit,
+    onSummarizeNote: (id: String, currentTitle: String, currentText: String, photoPaths: List<String>, style: SummaryStyle) -> Unit,
     onCancelBackgroundWork: () -> Unit,
     onTogglePlayAudio: (audioPath: String) -> Unit,
     onSeekAudioTo: (audioPath: String, targetMs: Long) -> Unit,
@@ -366,10 +380,10 @@ fun NoteEditor(
                     showCreateSummaryDialog = false
                     onOpenLlmModelManager()
                 },
-                onConfirmStart = {
+                onConfirmStart = { chosenStyle ->
                     showCreateSummaryDialog = false
                     activeTab = EditorViewTab.SUMMARY
-                    onSummarizeNote(note.id, titleState, textState, attachedPhotos)
+                    onSummarizeNote(note.id, titleState, textState, attachedPhotos, chosenStyle)
                 },
                 onDismiss = { showCreateSummaryDialog = false }
             )
@@ -579,10 +593,11 @@ fun NoteEditor(
             when {
                 !isReadOnlyTranscript && activeTab == EditorViewTab.SUMMARY -> {
                     SummaryTabContent(
+                        noteId = note.id,
                         summaryText = summaryState,
                         summaryModelUsed = note.summaryModelUsed,
                         activeLlmModelName = activeLlmModelName,
-                        attachedPhotosCount = attachedPhotos.size,
+                        attachedPhotos = attachedPhotos,
                         isSummarizing = isSummarizingNow,
                         summarizingStatusText = summarizingStatusText,
                         summarizingProgress = summarizingProgress,
@@ -817,12 +832,14 @@ private fun EditorModeTabButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SummaryTabContent(
+    noteId: String,
     summaryText: String,
     summaryModelUsed: String?,
     activeLlmModelName: String?,
-    attachedPhotosCount: Int,
+    attachedPhotos: List<String>,
     isSummarizing: Boolean,
     summarizingStatusText: String?,
     summarizingProgress: Float?,
@@ -834,77 +851,13 @@ private fun SummaryTabContent(
     onOpenLlmManager: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var displayMode by remember(noteId) { mutableStateOf(SummaryDisplayMode.PREVIEW) }
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (isSummarizing) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = summarizingStatusText ?: "Локальная модель формирует конспект...",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = onCancelSummarize,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(30.dp)
-                        ) {
-                            Text(
-                                text = "Отмена",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                    if (summarizingProgress != null) {
-                        LinearProgressIndicator(
-                            progress = { summarizingProgress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = summaryText,
-                onValueChange = {},
-                readOnly = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                ),
-                placeholder = {
-                    Text("Загрузка локальной модели и обработка текста... Готовый конспект появится здесь по мере генерации.")
-                }
-            )
-        } else if (summaryText.isBlank()) {
+        if (!isSummarizing && summaryText.isBlank()) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -936,7 +889,7 @@ private fun SummaryTabContent(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Локальная модель выделит тему, ключевые тезисы, термины и главные выводы. Модель загружается в память только по нажатию и сразу выгружается после завершения.",
+                            text = "Выберите короткий, средний или подробный формат. Локальная модель загружается в память только по нажатию и сразу выгружается после завершения.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -1004,73 +957,335 @@ private fun SummaryTabContent(
                 }
             }
         } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val infoText = buildList {
-                    summaryModelUsed?.takeIf { it.isNotBlank() }?.let { add("Создано: $it") }
-                    if (attachedPhotosCount > 0) add("Фото: $attachedPhotosCount")
-                }.joinToString(" • ").ifBlank { "Структурированный конспект" }
-
-                Text(
-                    text = infoText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = onOpenLlmManager,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(32.dp)
+            if (isSummarizing) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_ci_settings),
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Модель", style = MaterialTheme.typography.labelSmall)
-                    }
-                    OutlinedButton(
-                        onClick = onStartSummarize,
-                        enabled = canSummarize,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_ci_reload),
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Пересоздать", style = MaterialTheme.typography.labelSmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = summarizingStatusText ?: "Локальная модель формирует конспект...",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = onCancelSummarize,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text(
+                                    text = "Отмена",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        if (summarizingProgress != null) {
+                            LinearProgressIndicator(
+                                progress = { summarizingProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
 
-            OutlinedTextField(
-                value = summaryText,
-                onValueChange = onSummaryEdit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                ),
-                placeholder = {
-                    Text("Конспект записи...")
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SummaryDisplayModeToggle(
+                    mode = displayMode,
+                    onModeSelected = { displayMode = it }
+                )
+
+                if (!isSummarizing) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = onOpenLlmManager,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_settings),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Модель", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = onStartSummarize,
+                            enabled = canSummarize,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_reload),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Пересоздать", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
+            }
+
+            if (!isSummarizing) {
+                val infoText = buildList {
+                    summaryModelUsed?.takeIf { it.isNotBlank() }?.let { add("Создано: $it") }
+                    if (attachedPhotos.isNotEmpty()) add("Фото: ${attachedPhotos.size}")
+                }.joinToString(" • ")
+
+                if (infoText.isNotBlank()) {
+                    Text(
+                        text = infoText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    )
+                }
+            }
+
+            val streamingPlaceholder = "Загрузка локальной модели и обработка текста... Готовый конспект появится здесь по мере генерации."
+
+            when (displayMode) {
+                SummaryDisplayMode.PREVIEW -> {
+                    SummaryMarkdownWebView(
+                        noteId = noteId,
+                        markdown = summaryText,
+                        attachedPhotoPaths = attachedPhotos,
+                        isStreaming = isSummarizing,
+                        placeholderText = streamingPlaceholder,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                }
+
+                SummaryDisplayMode.EDITOR -> {
+                    if (isSummarizing) {
+                        StreamingRawMarkdownBox(
+                            text = summaryText,
+                            placeholder = streamingPlaceholder,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = summaryText,
+                            onValueChange = onSummaryEdit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                            ),
+                            placeholder = {
+                                Text("Конспект записи...")
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryDisplayModeToggle(
+    mode: SummaryDisplayMode,
+    onModeSelected: (SummaryDisplayMode) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Row(
+            modifier = Modifier.padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SummaryModeSegmentButton(
+                selected = mode == SummaryDisplayMode.PREVIEW,
+                iconRes = R.drawable.ic_ci_eye,
+                label = "Превью",
+                onClick = { onModeSelected(SummaryDisplayMode.PREVIEW) }
             )
+            SummaryModeSegmentButton(
+                selected = mode == SummaryDisplayMode.EDITOR,
+                iconRes = R.drawable.ic_ci_edit,
+                label = "Редактор",
+                onClick = { onModeSelected(SummaryDisplayMode.EDITOR) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryModeSegmentButton(
+    selected: Boolean,
+    iconRes: Int,
+    label: String,
+    onClick: () -> Unit
+) {
+    val bgColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        Color.Transparent
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = bgColor,
+        modifier = Modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = contentColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreamingRawMarkdownBox(
+    text: String,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var autoScrollPinned by remember { mutableStateOf(true) }
+    var lastObservedScroll by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(scrollState) {
+        snapshotFlow { Triple(scrollState.value, scrollState.maxValue, scrollState.isScrollInProgress) }
+            .collect { (value, maxVal, inProgress) ->
+                val distFromBottom = maxVal - value
+                if (inProgress) {
+                    if (value < lastObservedScroll - 4 && distFromBottom > 80) {
+                        autoScrollPinned = false
+                    } else if (distFromBottom <= 48) {
+                        autoScrollPinned = true
+                    }
+                }
+                lastObservedScroll = value
+            }
+    }
+
+    LaunchedEffect(scrollState.maxValue, autoScrollPinned) {
+        if (autoScrollPinned && text.isNotEmpty()) {
+            scrollState.scrollTo(scrollState.maxValue)
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+        color = MaterialTheme.colorScheme.background.copy(alpha = 0.45f),
+        modifier = modifier
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(14.dp)
+            ) {
+                if (text.isBlank()) {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    SelectionContainer {
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            if (!autoScrollPinned && scrollState.maxValue - scrollState.value > 80) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable {
+                            autoScrollPinned = true
+                            scope.launch {
+                                scrollState.animateScrollTo(scrollState.maxValue)
+                            }
+                        }
+                ) {
+                    Text(
+                        text = "↓ Вниз",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -1085,7 +1300,7 @@ private fun CreateSummaryDialog(
     onAddPhotos: (List<Uri>) -> Unit,
     onRemovePhoto: (String) -> Unit,
     onOpenLlmManager: () -> Unit,
-    onConfirmStart: () -> Unit,
+    onConfirmStart: (SummaryStyle) -> Unit,
     onDismiss: () -> Unit
 ) {
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -1094,8 +1309,11 @@ private fun CreateSummaryDialog(
         if (uris.isNotEmpty()) onAddPhotos(uris)
     }
 
+    var selectedStyle by remember { mutableStateOf<SummaryStyle?>(null) }
+
     val needsVisionButMissing = attachedPhotos.isNotEmpty() && !activeLlmSupportsVision
     val canStart = activeLlmModelName != null &&
+        selectedStyle != null &&
         !needsVisionButMissing &&
         (hasEnoughTranscript || attachedPhotos.isNotEmpty())
 
@@ -1105,8 +1323,9 @@ private fun CreateSummaryDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.90f)
-                .widthIn(max = 580.dp),
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 580.dp)
+                .heightIn(max = 720.dp),
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp
@@ -1114,6 +1333,7 @@ private fun CreateSummaryDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -1185,6 +1405,79 @@ private fun CreateSummaryDialog(
                             modifier = Modifier.height(32.dp)
                         ) {
                             Text("Сменить", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+
+                // Выбор варианта составления конспекта (обязательный выбор одного из трёх)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Формат конспекта",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (selectedStyle == null) {
+                            Text(
+                                text = "Выберите один вариант",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    SummaryStyle.entries.forEach { style ->
+                        val isSelected = selectedStyle == style
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                            },
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { selectedStyle = style }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = { selectedStyle = style }
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = style.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = style.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1287,7 +1580,9 @@ private fun CreateSummaryDialog(
                         Text("Отмена")
                     }
                     Button(
-                        onClick = onConfirmStart,
+                        onClick = {
+                            selectedStyle?.let { onConfirmStart(it) }
+                        },
                         enabled = canStart
                     ) {
                         Icon(
@@ -1296,7 +1591,13 @@ private fun CreateSummaryDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (attachedPhotos.isNotEmpty()) "Создать с фото" else "Создать конспект")
+                        Text(
+                            when {
+                                selectedStyle == null -> "Выберите формат"
+                                attachedPhotos.isNotEmpty() -> "Создать с фото"
+                                else -> "Создать конспект"
+                            }
+                        )
                     }
                 }
             }

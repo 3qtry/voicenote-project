@@ -309,8 +309,8 @@ fun NotesScreen(
                             onRetranscribe = { id -> viewModel.retranscribeNote(id) },
                             onAttachPhotos = { noteId, uris -> viewModel.attachPhotosToNote(noteId, uris) },
                             onRemovePhoto = { noteId, path -> viewModel.removePhotoFromNote(noteId, path) },
-                            onSummarizeNote = { id, curTitle, curText, photos ->
-                                viewModel.summarizeNote(id, curTitle, curText, photos)
+                            onSummarizeNote = { id, curTitle, curText, photos, style ->
+                                viewModel.summarizeNote(id, curTitle, curText, photos, style)
                             },
                             onCancelBackgroundWork = { viewModel.cancelTranscription() },
                             onTogglePlayAudio = { path -> viewModel.togglePlayAudio(path) },
@@ -398,8 +398,8 @@ fun NotesScreen(
                             onRetranscribe = { id -> viewModel.retranscribeNote(id) },
                             onAttachPhotos = { noteId, uris -> viewModel.attachPhotosToNote(noteId, uris) },
                             onRemovePhoto = { noteId, path -> viewModel.removePhotoFromNote(noteId, path) },
-                            onSummarizeNote = { id, curTitle, curText, photos ->
-                                viewModel.summarizeNote(id, curTitle, curText, photos)
+                            onSummarizeNote = { id, curTitle, curText, photos, style ->
+                                viewModel.summarizeNote(id, curTitle, curText, photos, style)
                             },
                             onCancelBackgroundWork = { viewModel.cancelTranscription() },
                             onTogglePlayAudio = { path -> viewModel.togglePlayAudio(path) },

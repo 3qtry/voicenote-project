@@ -63,6 +63,7 @@ class LlamaSummaryEngine {
         noteTitle: String,
         sourceTranscript: String,
         imageFiles: List<File> = emptyList(),
+        style: SummaryStyle = SummaryStyle.MEDIUM,
         onProgress: suspend (progress: Float?, statusLabel: String, liveSummaryText: String?) -> Unit
     ): Result<String> = withContext(computeDispatcher) {
         mutex.withLock {
@@ -110,7 +111,7 @@ class LlamaSummaryEngine {
 
                 val modelParams = ModelParameters()
                     .setModel(ggufFile.absolutePath)
-                    .setCtxSize(if (needsVision) VISION_CONTEXT_TOKENS else TEXT_CONTEXT_TOKENS)
+                    .setCtxSize(if (needsVision || style == SummaryStyle.DETAILED) VISION_CONTEXT_TOKENS else TEXT_CONTEXT_TOKENS)
                     .setThreads(LLM_THREADS)
                     .setThreadsBatch(LLM_THREADS)
                     .setBatchSize(512)
@@ -195,28 +196,29 @@ class LlamaSummaryEngine {
                     emptyList()
                 }
 
-                val finalMaxTokens = if (!cappedVisuals.isNullOrBlank()) {
-                    FINAL_SUMMARY_WITH_VISION_MAX_TOKENS
-                } else {
-                    FINAL_SUMMARY_MAX_TOKENS
-                }
+                val finalMaxTokens = finalMaxTokensFor(style, hasVisuals = !cappedVisuals.isNullOrBlank())
+                val continuationMaxTokens = continuationMaxTokensFor(style)
+                val systemPrompt = SummaryTextProcessor.systemPromptForStyle(style)
 
                 val finalSummary = if (chunks.isEmpty() || (cleaned.length <= singlePassBudget && chunks.size <= 1)) {
-                    onProgress(textStageStart, "Генерация конспекта...", null)
+                    onProgress(textStageStart, "Генерация конспекта (${style.badgeLabel.lowercase()})...", null)
                     val userPrompt = SummaryTextProcessor.buildSinglePassUserPrompt(
                         noteTitle = noteTitle,
                         transcript = if (cleaned.length >= 30) cleaned else "",
-                        visualMaterialsMarkdown = cappedVisuals
+                        visualMaterialsMarkdown = cappedVisuals,
+                        style = style
                     )
                     generateFinalWithContinuation(
                         model = llamaModel,
                         baseMessages = listOf(
-                            ChatMessage("system", SummaryTextProcessor.systemPromptUniversal()),
+                            ChatMessage("system", systemPrompt),
                             ChatMessage("user", userPrompt)
                         ),
+                        style = style,
                         maxTokens = finalMaxTokens,
+                        continuationMaxTokens = continuationMaxTokens,
                         progressStart = textStageStart,
-                        statusLabel = "Генерация конспекта...",
+                        statusLabel = "Генерация конспекта (${style.badgeLabel.lowercase()})...",
                         onProgress = onProgress
                     )
                 } else {
@@ -225,8 +227,10 @@ class LlamaSummaryEngine {
                         noteTitle = noteTitle,
                         chunks = chunks,
                         visualMaterialsMarkdown = cappedVisuals,
+                        style = style,
                         stageStart = textStageStart,
                         finalMaxTokens = finalMaxTokens,
+                        continuationMaxTokens = continuationMaxTokens,
                         onProgress = onProgress
                     )
                 }
@@ -312,14 +316,18 @@ class LlamaSummaryEngine {
         noteTitle: String,
         chunks: List<String>,
         visualMaterialsMarkdown: String?,
+        style: SummaryStyle,
         stageStart: Float,
         finalMaxTokens: Int,
+        continuationMaxTokens: Int,
         onProgress: suspend (progress: Float?, statusLabel: String, liveSummaryText: String?) -> Unit
     ): String {
         val mapEnd = 0.78f
         val mapRange = (mapEnd - stageStart).coerceAtLeast(0.15f)
         val stageSpan = mapRange / chunks.size.toFloat()
         val partialNotes = mutableListOf<String>()
+        val systemPrompt = SummaryTextProcessor.systemPromptForStyle(style)
+        val mapMaxTokens = mapChunkMaxTokensFor(style)
 
         for ((index, chunk) in chunks.withIndex()) {
             coroutineContext.ensureActive()
@@ -329,16 +337,16 @@ class LlamaSummaryEngine {
             val statusLabel = "Анализ части $partNum из ${chunks.size}..."
             onProgress(base, statusLabel, null)
 
-            val mapPrompt = SummaryTextProcessor.buildMapChunkUserPrompt(partNum, chunks.size, chunk)
+            val mapPrompt = SummaryTextProcessor.buildMapChunkUserPrompt(partNum, chunks.size, chunk, style)
             val chunkResult = generateMessagesStreaming(
                 model = model,
                 messages = listOf(
-                    ChatMessage("system", SummaryTextProcessor.systemPromptUniversal()),
+                    ChatMessage("system", systemPrompt),
                     ChatMessage("user", mapPrompt)
                 ),
-                maxTokens = MAP_CHUNK_MAX_TOKENS,
+                maxTokens = mapMaxTokens,
                 onTokenStream = { _, generatedTokens ->
-                    val subFrac = (generatedTokens.toFloat() / MAP_CHUNK_MAX_TOKENS).coerceIn(0f, 1f)
+                    val subFrac = (generatedTokens.toFloat() / mapMaxTokens).coerceIn(0f, 1f)
                     onProgress((base + subFrac * stageSpan).coerceIn(stageStart, mapEnd), statusLabel, null)
                 }
             )
@@ -370,14 +378,14 @@ class LlamaSummaryEngine {
             for ((idx, mc) in metaChunks.withIndex()) {
                 coroutineContext.ensureActive()
                 onProgress(0.80f, "Сжатие материалов (${idx + 1}/${metaChunks.size})...", null)
-                val prompt = SummaryTextProcessor.buildMapChunkUserPrompt(idx + 1, metaChunks.size, mc)
+                val prompt = SummaryTextProcessor.buildMapChunkUserPrompt(idx + 1, metaChunks.size, mc, style)
                 val res = generateMessagesStreaming(
                     model = model,
                     messages = listOf(
-                        ChatMessage("system", SummaryTextProcessor.systemPromptUniversal()),
+                        ChatMessage("system", systemPrompt),
                         ChatMessage("user", prompt)
                     ),
-                    maxTokens = MAP_CHUNK_MAX_TOKENS,
+                    maxTokens = mapMaxTokens,
                     onTokenStream = { _, _ -> }
                 )
                 val clean = SummaryTextProcessor.stripThinkTags(res.text).trim()
@@ -394,15 +402,18 @@ class LlamaSummaryEngine {
         val reducePrompt = SummaryTextProcessor.buildReduceUserPrompt(
             noteTitle = noteTitle,
             combinedNotes = combined,
-            visualMaterialsMarkdown = visualMaterialsMarkdown
+            visualMaterialsMarkdown = visualMaterialsMarkdown,
+            style = style
         )
         return generateFinalWithContinuation(
             model = model,
             baseMessages = listOf(
-                ChatMessage("system", SummaryTextProcessor.systemPromptUniversal()),
+                ChatMessage("system", systemPrompt),
                 ChatMessage("user", reducePrompt)
             ),
+            style = style,
             maxTokens = finalMaxTokens,
+            continuationMaxTokens = continuationMaxTokens,
             progressStart = 0.82f,
             statusLabel = "Сборка итогового конспекта...",
             onProgress = onProgress
@@ -416,7 +427,9 @@ class LlamaSummaryEngine {
     private suspend fun generateFinalWithContinuation(
         model: LlamaModel,
         baseMessages: List<ChatMessage>,
+        style: SummaryStyle,
         maxTokens: Int,
+        continuationMaxTokens: Int,
         progressStart: Float,
         statusLabel: String,
         onProgress: suspend (progress: Float?, statusLabel: String, liveSummaryText: String?) -> Unit
@@ -441,14 +454,14 @@ class LlamaSummaryEngine {
 
             val continuationMessages = baseMessages + listOf(
                 ChatMessage("assistant", fullText),
-                ChatMessage("user", SummaryTextProcessor.continuationUserPrompt())
+                ChatMessage("user", SummaryTextProcessor.continuationUserPrompt(style))
             )
             val contResult = generateMessagesStreaming(
                 model = model,
                 messages = continuationMessages,
-                maxTokens = CONTINUATION_MAX_TOKENS,
+                maxTokens = continuationMaxTokens,
                 onTokenStream = { contSoFar, generatedTokens ->
-                    val frac = (0.96f + (generatedTokens.toFloat() / CONTINUATION_MAX_TOKENS) * 0.03f)
+                    val frac = (0.96f + (generatedTokens.toFloat() / continuationMaxTokens) * 0.03f)
                         .coerceIn(0.96f, 0.99f)
                     val combinedLive = SummaryTextProcessor.stitchContinuation(fullText, contSoFar)
                     onProgress(frac, "Завершение конспекта...", combinedLive)
@@ -523,6 +536,24 @@ class LlamaSummaryEngine {
         return GenerationResult(text = finalVisible, stopReason = lastStopReason)
     }
 
+    private fun mapChunkMaxTokensFor(style: SummaryStyle): Int = when (style) {
+        SummaryStyle.SHORT -> MAP_CHUNK_SHORT_MAX_TOKENS
+        SummaryStyle.MEDIUM -> MAP_CHUNK_MEDIUM_MAX_TOKENS
+        SummaryStyle.DETAILED -> MAP_CHUNK_DETAILED_MAX_TOKENS
+    }
+
+    private fun finalMaxTokensFor(style: SummaryStyle, hasVisuals: Boolean): Int = when (style) {
+        SummaryStyle.SHORT -> if (hasVisuals) FINAL_SHORT_WITH_VISION_MAX_TOKENS else FINAL_SHORT_MAX_TOKENS
+        SummaryStyle.MEDIUM -> if (hasVisuals) FINAL_MEDIUM_WITH_VISION_MAX_TOKENS else FINAL_MEDIUM_MAX_TOKENS
+        SummaryStyle.DETAILED -> if (hasVisuals) FINAL_DETAILED_WITH_VISION_MAX_TOKENS else FINAL_DETAILED_MAX_TOKENS
+    }
+
+    private fun continuationMaxTokensFor(style: SummaryStyle): Int = when (style) {
+        SummaryStyle.SHORT -> CONTINUATION_SHORT_MAX_TOKENS
+        SummaryStyle.MEDIUM -> CONTINUATION_MEDIUM_MAX_TOKENS
+        SummaryStyle.DETAILED -> CONTINUATION_DETAILED_MAX_TOKENS
+    }
+
     companion object {
         private const val TAG = "LlamaSummaryEngine"
         private const val TEXT_CONTEXT_TOKENS = 8192
@@ -530,10 +561,22 @@ class LlamaSummaryEngine {
         private const val LLM_THREADS = 4
         private const val VISION_MAX_IMAGE_SIDE_PX = 1280
         private const val VISION_OCR_MAX_TOKENS = 1536
-        private const val MAP_CHUNK_MAX_TOKENS = 700
-        private const val FINAL_SUMMARY_MAX_TOKENS = 3584
-        private const val FINAL_SUMMARY_WITH_VISION_MAX_TOKENS = 4096
-        private const val CONTINUATION_MAX_TOKENS = 1024
+
+        private const val MAP_CHUNK_SHORT_MAX_TOKENS = 380
+        private const val MAP_CHUNK_MEDIUM_MAX_TOKENS = 700
+        private const val MAP_CHUNK_DETAILED_MAX_TOKENS = 1100
+
+        private const val FINAL_SHORT_MAX_TOKENS = 768
+        private const val FINAL_SHORT_WITH_VISION_MAX_TOKENS = 1024
+        private const val FINAL_MEDIUM_MAX_TOKENS = 3584
+        private const val FINAL_MEDIUM_WITH_VISION_MAX_TOKENS = 4096
+        private const val FINAL_DETAILED_MAX_TOKENS = 4608
+        private const val FINAL_DETAILED_WITH_VISION_MAX_TOKENS = 5120
+
+        private const val CONTINUATION_SHORT_MAX_TOKENS = 384
+        private const val CONTINUATION_MEDIUM_MAX_TOKENS = 1024
+        private const val CONTINUATION_DETAILED_MAX_TOKENS = 1536
+
         private const val MAX_VISUAL_NOTES_CHARS = 6_500
         private const val STREAM_EMIT_INTERVAL_MS = 280L
     }

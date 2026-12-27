@@ -27,6 +27,7 @@ import com.example.voicenote.data.VoiceNote
 import com.example.voicenote.llm.InstalledLlmModel
 import com.example.voicenote.llm.LlmHuggingFacePreset
 import com.example.voicenote.llm.LlmTransferState
+import com.example.voicenote.llm.SummaryStyle
 import com.example.voicenote.service.RecordingService
 import com.example.voicenote.service.TranscriptionWorkItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -301,7 +302,8 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
         noteId: String,
         currentTitle: String? = null,
         currentText: String? = null,
-        photoPaths: List<String>? = null
+        photoPaths: List<String>? = null,
+        style: SummaryStyle = SummaryStyle.MEDIUM
     ) {
         if (_isRecording.value || isTranscribing.value) {
             _localUiMessages.tryEmit("Дождитесь завершения текущей записи или обработки")
@@ -350,7 +352,8 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
                         noteId = existing.id,
                         noteTitle = resolvedTitle.ifBlank { "Заметка" },
                         sourceText = resolvedText,
-                        photoPaths = resolvedPhotos
+                        photoPaths = resolvedPhotos,
+                        style = style
                     )
                 )
             )

@@ -162,6 +162,7 @@ class TranscriptionService : Service() {
         val previousSummary = existing.summary
         val previousSummaryModel = existing.summaryModelUsed
         val labelName = existing.title.ifBlank { item.noteTitle.ifBlank { "Заметка" } }
+        val summaryModelLabel = "${llmModel.displayName} • ${item.style.badgeLabel}"
 
         coordinator.setSummarizingNoteId(item.noteId)
         noteRepository.upsertNote(
@@ -190,6 +191,7 @@ class TranscriptionService : Service() {
                 noteTitle = labelName,
                 sourceTranscript = item.sourceText,
                 imageFiles = imageFiles,
+                style = item.style,
                 onProgress = { progress, statusLabel, liveSummary ->
                     val pctSuffix = progress?.let { " ${(it * 100).toInt().coerceIn(0, 100)}%" }.orEmpty()
                     reportProgress(
@@ -205,7 +207,7 @@ class TranscriptionService : Service() {
                         noteRepository.updateSummary(
                             id = item.noteId,
                             summary = liveSummary,
-                            summaryModelUsed = llmModel.displayName
+                            summaryModelUsed = summaryModelLabel
                         )
                     }
                 }
@@ -217,7 +219,7 @@ class TranscriptionService : Service() {
                     noteRepository.upsertNote(
                         latest.copy(
                             summary = finalSummary,
-                            summaryModelUsed = llmModel.displayName,
+                            summaryModelUsed = summaryModelLabel,
                             status = NoteStatus.READY.name,
                             updatedAt = System.currentTimeMillis()
                         )
@@ -228,7 +230,7 @@ class TranscriptionService : Service() {
                         previewText = "",
                         isError = false,
                         customTitle = "Конспект готов",
-                        customBody = "Создан конспект «$labelName»"
+                        customBody = "Создан конспект (${item.style.badgeLabel.lowercase()}) «$labelName»"
                     )
                 },
                 onFailure = { err ->
@@ -262,7 +264,7 @@ class TranscriptionService : Service() {
                         previousSummary
                     },
                     summaryModelUsed = if (streamedAnyText && previousSummary.isBlank()) {
-                        llmModel.displayName
+                        summaryModelLabel
                     } else {
                         previousSummaryModel
                     },

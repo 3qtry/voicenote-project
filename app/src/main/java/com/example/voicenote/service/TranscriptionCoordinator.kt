@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import com.example.voicenote.asr.SherpaAsrEngine
+import com.example.voicenote.llm.SummaryStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +42,8 @@ sealed interface TranscriptionWorkItem {
         val noteId: String,
         val noteTitle: String,
         val sourceText: String,
-        val photoPaths: List<String> = emptyList()
+        val photoPaths: List<String> = emptyList(),
+        val style: SummaryStyle = SummaryStyle.MEDIUM
     ) : TranscriptionWorkItem
 }
 

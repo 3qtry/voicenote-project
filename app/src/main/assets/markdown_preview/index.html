@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<link rel="stylesheet" href="katex.min.css" />
+<style>
+  :root {
+    --bg: #1A1D21;
+    --surface: #242830;
+    --surface-variant: #2C313A;
+    --primary: #C49A6E;
+    --primary-soft: rgba(196, 154, 110, 0.16);
+    --secondary: #6BA3A8;
+    --error: #C47070;
+    --outline: #3A3F47;
+    --text: #E8E6E3;
+    --text-muted: #A0A5AB;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Roboto", "Segoe UI", sans-serif;
+    font-size: 15.5px;
+    line-height: 1.65;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    padding: 14px 16px 28px 16px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  #placeholder {
+    color: var(--text-muted);
+    font-size: 14.5px;
+    line-height: 1.55;
+    padding: 6px 2px;
+    display: none;
+  }
+
+  #content > *:first-child {
+    margin-top: 0;
+  }
+
+  #content > *:last-child {
+    margin-bottom: 0;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    margin-top: 1.25em;
+    margin-bottom: 0.55em;
+    font-weight: 700;
+    line-height: 1.32;
+    letter-spacing: -0.01em;
+  }
+
+  h1 {
+    font-size: 1.38em;
+    color: var(--primary);
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--outline);
+  }
+
+  h2 {
+    font-size: 1.2em;
+    color: var(--primary);
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(58, 63, 71, 0.65);
+  }
+
+  h3 {
+    font-size: 1.07em;
+    color: var(--secondary);
+  }
+
+  h4, h5, h6 {
+    font-size: 1em;
+    color: var(--text);
+  }
+
+  p {
+    margin: 0.65em 0;
+  }
+
+  strong, b {
+    color: #F6F4F1;
+    font-weight: 600;
+  }
+
+  em, i {
+    color: #DFDCD7;
+  }
+
+  a {
+    color: var(--secondary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  ul, ol {
+    margin: 0.55em 0 0.75em 0;
+    padding-left: 1.45em;
+  }
+
+  li {
+    margin: 0.3em 0;
+  }
+
+  li > p {
+    margin: 0.25em 0;
+  }
+
+  blockquote {
+    margin: 0.85em 0;
+    padding: 8px 14px;
+    border-left: 3px solid var(--primary);
+    background: rgba(36, 40, 48, 0.72);
+    border-radius: 0 8px 8px 0;
+    color: #D6D8DC;
+  }
+
+  blockquote p {
+    margin: 0.35em 0;
+  }
+
+  hr {
+    border: none;
+    border-top: 1px solid var(--outline);
+    margin: 1.2em 0;
+  }
+
+  code {
+    font-family: ui-monospace, "Roboto Mono", "Cascadia Code", Consolas, monospace;
+    font-size: 0.88em;
+    background: var(--surface-variant);
+    color: #E8C9A6;
+    padding: 2px 5px;
+    border-radius: 5px;
+  }
+
+  pre {
+    margin: 0.85em 0;
+    padding: 12px 14px;
+    background: #15181C;
+    border: 1px solid var(--outline);
+    border-radius: 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  pre code {
+    background: transparent;
+    color: #E4E2DE;
+    padding: 0;
+    font-size: 0.86em;
+    line-height: 1.5;
+  }
+
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0.9em 0;
+    border-radius: 8px;
+    border: 1px solid var(--outline);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92em;
+    min-width: 280px;
+  }
+
+  th, td {
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--outline);
+    border-right: 1px solid rgba(58, 63, 71, 0.6);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th:last-child, td:last-child {
+    border-right: none;
+  }
+
+  tr:last-child td {
+    border-bottom: none;
+  }
+
+  thead th {
+    background: var(--surface);
+    color: var(--primary);
+    font-weight: 600;
+  }
+
+  tbody tr:nth-child(even) {
+    background: rgba(44, 49, 58, 0.32);
+  }
+
+  /* KaTeX math styling */
+  .math-block {
+    margin: 0.9em 0;
+    padding: 10px 14px;
+    background: rgba(36, 40, 48, 0.58);
+    border: 1px solid rgba(58, 63, 71, 0.78);
+    border-radius: 9px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    text-align: center;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .math-block .katex-display {
+    margin: 0.15em 0;
+  }
+
+  .math-inline .katex {
+    font-size: 1.04em;
+    color: #F3EFE9;
+  }
+
+  .katex {
+    color: #F3EFE9;
+  }
+
+  /* Inline markdown images */
+  #content img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 12px auto;
+    border-radius: 10px;
+    border: 1px solid var(--outline);
+    background: var(--surface);
+    cursor: pointer;
+  }
+
+  /* Attached photos gallery */
+  #photos-section {
+    display: none;
+    margin-top: 20px;
+    padding-top: 14px;
+    border-top: 1px solid var(--outline);
+  }
+
+  .photos-title {
+    font-size: 0.85em;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin: 0 0 10px 0;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .photos-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .photo-card {
+    width: 112px;
+    background: var(--surface);
+    border: 1px solid var(--outline);
+    border-radius: 10px;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .photo-card img {
+    width: 112px;
+    height: 84px;
+    object-fit: cover;
+    display: block;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+  }
+
+  .photo-card .photo-caption {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    text-align: center;
+    padding: 4px 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Streaming cursor pulse */
+  #stream-indicator {
+    display: none;
+    margin-top: 10px;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    color: var(--primary);
+    user-select: none;
+  }
+
+  .stream-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--primary);
+    animation: vnPulse 1.1s ease-in-out infinite;
+  }
+
+  @keyframes vnPulse {
+    0%, 100% { opacity: 0.3; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.1); }
+  }
+
+  /* Floating jump-to-bottom button when scrolled up during streaming */
+  #scroll-bottom-btn {
+    position: fixed;
+    right: 14px;
+    bottom: 14px;
+    display: none;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 13px;
+    border-radius: 20px;
+    border: 1px solid var(--primary);
+    background: rgba(36, 40, 48, 0.94);
+    color: var(--primary);
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+    z-index: 50;
+    user-select: none;
+  }
+
+  /* Fullscreen image lightbox */
+  #lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(12, 14, 18, 0.94);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    z-index: 100;
+  }
+
+  #lightbox img {
+    max-width: 100%;
+    max-height: 84vh;
+    border-radius: 10px;
+    object-fit: contain;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+  }
+
+  #lightbox-caption {
+    margin-top: 10px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+
+  #lightbox-close {
+    position: fixed;
+    top: 14px;
+    right: 16px;
+    background: var(--surface-variant);
+    color: var(--text);
+    border: 1px solid var(--outline);
+    border-radius: 20px;
+    padding: 6px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+  <div id="placeholder"></div>
+  <article id="content"></article>
+  <div id="stream-indicator"><span class="stream-dot"></span><span>Генерация конспекта...</span></div>
+  <section id="photos-section">
+    <div class="photos-title">Прикреплённые фото</div>
+    <div class="photos-grid" id="photos-grid"></div>
+  </section>
+
+  <button id="scroll-bottom-btn" type="button" aria-label="Прокрутить вниз">↓ Вниз</button>
+
+  <div id="lightbox" role="dialog" aria-modal="true">
+    <button id="lightbox-close" type="button">Закрыть</button>
+    <img id="lightbox-img" src="" alt="" />
+    <div id="lightbox-caption"></div>
+  </div>
+
+  <script src="marked.min.js"></script>
+  <script src="katex.min.js"></script>
+  <script>
+  (function () {
+    const contentEl = document.getElementById('content');
+    const placeholderEl = document.getElementById('placeholder');
+    const streamIndicatorEl = document.getElementById('stream-indicator');
+    const photosSectionEl = document.getElementById('photos-section');
+    const photosGridEl = document.getElementById('photos-grid');
+    const scrollBottomBtn = document.getElementById('scroll-bottom-btn');
+    const lightboxEl = document.getElementById('lightbox');
+    const lightboxImg = document.getElementById('lightbox-img');
+    const lightboxCaption = document.getElementById('lightbox-caption');
+    const lightboxClose = document.getElementById('lightbox-close');
+
+    if (window.marked && typeof window.marked.setOptions === 'function') {
+      window.marked.setOptions({
+        gfm: true,
+        breaks: true
+      });
+    }
+
+    let autoScrollPinned = true;
+    let isCurrentlyStreaming = false;
+    let isProgrammaticScroll = false;
+    let lastScrollY = 0;
+    let programmaticTimer = null;
+
+    function getDistFromBottom() {
+      const docEl = document.documentElement;
+      const scrollHeight = Math.max(docEl.scrollHeight, document.body.scrollHeight);
+      return scrollHeight - (window.scrollY + window.innerHeight);
+    }
+
+    function updateScrollBtn() {
+      const shouldShow = isCurrentlyStreaming && !autoScrollPinned && getDistFromBottom() > 80;
+      scrollBottomBtn.style.display = shouldShow ? 'inline-flex' : 'none';
+    }
+
+    function scrollToBottomNow(smooth) {
+      isProgrammaticScroll = true;
+      if (programmaticTimer) clearTimeout(programmaticTimer);
+      const target = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+      if (smooth) {
+        window.scrollTo({ top: target, behavior: 'smooth' });
+      } else {
+        window.scrollTo(0, target);
+      }
+      lastScrollY = window.scrollY;
+      programmaticTimer = setTimeout(function () {
+        isProgrammaticScroll = false;
+        lastScrollY = window.scrollY;
+        updateScrollBtn();
+      }, smooth ? 320 : 80);
+    }
+
+    window.addEventListener('scroll', function () {
+      const currentY = window.scrollY;
+      if (!isProgrammaticScroll) {
+        const dist = getDistFromBottom();
+        if (currentY < lastScrollY - 4 && dist > 64) {
+          autoScrollPinned = false;
+        } else if (dist <= 48) {
+          autoScrollPinned = true;
+        }
+        updateScrollBtn();
+      }
+      lastScrollY = currentY;
+    }, { passive: true });
+
+    scrollBottomBtn.addEventListener('click', function () {
+      autoScrollPinned = true;
+      updateScrollBtn();
+      scrollToBottomNow(true);
+    });
+
+    function openLightbox(src, caption) {
+      lightboxImg.src = src;
+      lightboxCaption.textContent = caption || '';
+      lightboxEl.style.display = 'flex';
+    }
+
+    function closeLightbox() {
+      lightboxEl.style.display = 'none';
+      lightboxImg.src = '';
+    }
+
+    lightboxClose.addEventListener('click', closeLightbox);
+    lightboxEl.addEventListener('click', function (ev) {
+      if (ev.target === lightboxEl) closeLightbox();
+    });
+
+    function isEscaped(str, pos) {
+      let backslashes = 0;
+      let idx = pos - 1;
+      while (idx >= 0 && str.charCodeAt(idx) === 92) { // '\'
+        backslashes++;
+        idx--;
+      }
+      return (backslashes % 2) === 1;
+    }
+
+    /**
+     * Scans markdown text once: skips fenced/inline code blocks and extracts
+     * LaTeX math ($$...$$, \[...\], \(...\), $...$) into placeholders before marked.parse().
+     */
+    function extractMathExpressions(source) {
+      const expressions = [];
+      let out = '';
+      let i = 0;
+      const len = source.length;
+
+      function pushMath(tex, displayMode) {
+        const idx = expressions.length;
+        expressions.push({ tex: tex.trim(), displayMode: displayMode });
+        return displayMode
+          ? 'VNCTXMATHD' + idx + 'END'
+          : 'VNCTXMATHI' + idx + 'END';
+      }
+
+      while (i < len) {
+        // 1. Fenced code block (``` or ~~~ at start of line)
+        if ((i === 0 || source[i - 1] === '\n') && (source.startsWith('```', i) || source.startsWith('~~~', i))) {
+          const fenceChar = source[i];
+          let fenceLen = 0;
+          while (i + fenceLen < len && source[i + fenceLen] === fenceChar) fenceLen++;
+          const fence = fenceChar.repeat(fenceLen);
+          let endIdx = source.indexOf('\n' + fence, i + fenceLen);
+          if (endIdx === -1) {
+            out += source.slice(i);
+            break;
+          } else {
+            let lineEnd = source.indexOf('\n', endIdx + 1 + fenceLen);
+            if (lineEnd === -1) lineEnd = len;
+            else lineEnd += 1;
+            out += source.slice(i, lineEnd);
+            i = lineEnd;
+            continue;
+          }
+        }
+
+        // 2. Inline code (`...`)
+        if (source[i] === '`' && !isEscaped(source, i)) {
+          let ticks = 0;
+          while (i + ticks < len && source[i + ticks] === '`') ticks++;
+          const delim = '`'.repeat(ticks);
+          const closeIdx = source.indexOf(delim, i + ticks);
+          if (closeIdx !== -1) {
+            out += source.slice(i, closeIdx + ticks);
+            i = closeIdx + ticks;
+            continue;
+          }
+        }
+
+        // 3. Display math $$...$$
+        if (source[i] === '$' && i + 1 < len && source[i + 1] === '$' && !isEscaped(source, i)) {
+          let searchFrom = i + 2;
+          let closeIdx = -1;
+          while (searchFrom < len) {
+            const candidate = source.indexOf('$$', searchFrom);
+            if (candidate === -1) break;
+            if (!isEscaped(source, candidate)) {
+              closeIdx = candidate;
+              break;
+            }
+            searchFrom = candidate + 2;
+          }
+          if (closeIdx !== -1) {
+            const inner = source.slice(i + 2, closeIdx);
+            if (inner.trim().length > 0) {
+              out += pushMath(inner, true);
+              i = closeIdx + 2;
+              continue;
+            }
+          }
+        }
+
+        // 4. Display math \[...\]
+        if (source[i] === '\\' && i + 1 < len && source[i + 1] === '[' && !isEscaped(source, i)) {
+          let searchFrom = i + 2;
+          let closeIdx = -1;
+          while (searchFrom < len) {
+            const candidate = source.indexOf('\\]', searchFrom);
+            if (candidate === -1) break;
+            if (!isEscaped(source, candidate)) {
+              closeIdx = candidate;
+              break;
+            }
+            searchFrom = candidate + 2;
+          }
+          if (closeIdx !== -1) {
+            const inner = source.slice(i + 2, closeIdx);
+            if (inner.trim().length > 0) {
+              out += pushMath(inner, true);
+              i = closeIdx + 2;
+              continue;
+            }
+          }
+        }
+
+        // 5. Inline math \(...\)
+        if (source[i] === '\\' && i + 1 < len && source[i + 1] === '(' && !isEscaped(source, i)) {
+          let searchFrom = i + 2;
+          let closeIdx = -1;
+          while (searchFrom < len) {
+            const candidate = source.indexOf('\\)', searchFrom);
+            if (candidate === -1) break;
+            if (!isEscaped(source, candidate)) {
+              closeIdx = candidate;
+              break;
+            }
+            searchFrom = candidate + 2;
+          }
+          if (closeIdx !== -1) {
+            const inner = source.slice(i + 2, closeIdx);
+            if (inner.trim().length > 0 && inner.indexOf('\n\n') === -1) {
+              out += pushMath(inner, false);
+              i = closeIdx + 2;
+              continue;
+            }
+          }
+        }
+
+        // 6. Inline math $...$
+        if (source[i] === '$' && !isEscaped(source, i) && (i + 1 >= len || source[i + 1] !== '$')) {
+          const nextChar = i + 1 < len ? source[i + 1] : '';
+          if (nextChar && !/\s/.test(nextChar)) {
+            let closeIdx = -1;
+            let j = i + 1;
+            while (j < len) {
+              const ch = source[j];
+              if (ch === '\n') break;
+              if (ch === '$' && !isEscaped(source, j)) {
+                const prevCh = source[j - 1];
+                const afterCh = j + 1 < len ? source[j + 1] : '';
+                if (!/\s/.test(prevCh) && afterCh !== '$' && !/[0-9]/.test(afterCh)) {
+                  closeIdx = j;
+                  break;
+                }
+              }
+              j++;
+            }
+            if (closeIdx !== -1) {
+              const inner = source.slice(i + 1, closeIdx);
+              if (inner.trim().length > 0) {
+                out += pushMath(inner, false);
+                i = closeIdx + 1;
+                continue;
+              }
+            }
+          }
+        }
+
+        out += source[i];
+        i++;
+      }
+
+      return { text: out, expressions: expressions };
+    }
+
+    function resolveImageUrl(rawSrc, photos) {
+      if (!rawSrc) return '';
+      const trimmed = rawSrc.trim();
+      if (trimmed.startsWith('https://voicenote.local/') || trimmed.startsWith('data:image/')) {
+        return trimmed;
+      }
+      if (!photos || !photos.length) return '';
+      // Match by filename or photo index like photo_1 / фото_1
+      const lower = trimmed.toLowerCase();
+      for (let k = 0; k < photos.length; k++) {
+        const p = photos[k];
+        if (p.fileName && lower.endsWith(p.fileName.toLowerCase())) {
+          return p.url;
+        }
+      }
+      const numMatch = lower.match(/(?:photo|фото)[_\-\s]?(\d+)/);
+      if (numMatch) {
+        const idx = parseInt(numMatch[1], 10) - 1;
+        if (idx >= 0 && idx < photos.length) {
+          return photos[idx].url;
+        }
+      }
+      return '';
+    }
+
+    function sanitizeAndEnhanceHtml(rawHtml, photos) {
+      const tpl = document.createElement('template');
+      tpl.innerHTML = rawHtml;
+
+      const blockedTags = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'INPUT', 'BUTTON', 'META', 'LINK']);
+
+      function walk(node) {
+        const children = Array.from(node.childNodes);
+        for (let idx = 0; idx < children.length; idx++) {
+          const child = children[idx];
+          if (child.nodeType !== 1) continue;
+          if (blockedTags.has(child.tagName)) {
+            child.remove();
+            continue;
+          }
+
+          const attrs = Array.from(child.attributes);
+          for (let a = 0; a < attrs.length; a++) {
+            const attrName = attrs[a].name.toLowerCase();
+            const attrVal = attrs[a].value || '';
+            if (attrName.startsWith('on') || attrName === 'srcdoc') {
+              child.removeAttribute(attrs[a].name);
+            } else if (attrName === 'href') {
+              const lowerVal = attrVal.trim().toLowerCase();
+              if (lowerVal.startsWith('javascript:') || lowerVal.startsWith('vbscript:') || lowerVal.startsWith('data:')) {
+                child.removeAttribute('href');
+              }
+            } else if (attrName === 'src' && child.tagName === 'IMG') {
+              const resolved = resolveImageUrl(attrVal, photos);
+              if (resolved) {
+                child.setAttribute('src', resolved);
+                child.setAttribute('data-lightbox', '1');
+              } else {
+                child.removeAttribute('src');
+              }
+            }
+          }
+
+          if (child.tagName === 'TABLE' && child.parentNode && (!child.parentNode.classList || !child.parentNode.classList.contains('table-wrap'))) {
+            const wrap = document.createElement('div');
+            wrap.className = 'table-wrap';
+            child.parentNode.insertBefore(wrap, child);
+            wrap.appendChild(child);
+          }
+
+          walk(child);
+        }
+      }
+
+      walk(tpl.content);
+      return tpl.innerHTML;
+    }
+
+    function renderLatex(tex, displayMode) {
+      if (window.katex && typeof window.katex.renderToString === 'function') {
+        try {
+          const rendered = window.katex.renderToString(tex, {
+            displayMode: displayMode,
+            throwOnError: false,
+            errorColor: '#C47070',
+            strict: false,
+            trust: false
+          });
+          return displayMode
+            ? '<div class="math-block">' + rendered + '</div>'
+            : '<span class="math-inline">' + rendered + '</span>';
+        } catch (e) {
+          // Fallback to escaped raw text below
+        }
+      }
+      const escaped = tex
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      return displayMode
+        ? '<div class="math-block"><code>' + escaped + '</code></div>'
+        : '<code class="math-inline">' + escaped + '</code>';
+    }
+
+    function renderPhotosGallery(photos, isStreaming) {
+      if (!photos || !photos.length || isStreaming) {
+        photosSectionEl.style.display = 'none';
+        photosGridEl.innerHTML = '';
+        return;
+      }
+      photosGridEl.innerHTML = '';
+      photos.forEach(function (photo, index) {
+        const card = document.createElement('div');
+        card.className = 'photo-card';
+        const img = document.createElement('img');
+        img.src = photo.url;
+        img.alt = photo.label || ('Фото ' + (index + 1));
+        const cap = document.createElement('div');
+        cap.className = 'photo-caption';
+        cap.textContent = photo.label || ('Фото ' + (index + 1));
+        card.appendChild(img);
+        card.appendChild(cap);
+        card.addEventListener('click', function () {
+          openLightbox(photo.url, cap.textContent);
+        });
+        photosGridEl.appendChild(card);
+      });
+      photosSectionEl.style.display = 'block';
+    }
+
+    function renderMarkdownAndMath(markdown, photos) {
+      const extracted = extractMathExpressions(markdown);
+      let html = '';
+      if (window.marked && typeof window.marked.parse === 'function') {
+        html = window.marked.parse(extracted.text);
+      } else {
+        html = '<p>' + extracted.text
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/\n/g, '<br>') + '</p>';
+      }
+
+      html = sanitizeAndEnhanceHtml(html, photos);
+
+      // Replace display placeholders (unwrap <p>VNCTXMATHD0END</p> to keep valid HTML)
+      html = html.replace(/<p>\s*VNCTXMATHD(\d+)END\s*<\/p>/g, function (_, idxStr) {
+        const item = extracted.expressions[parseInt(idxStr, 10)];
+        return item ? renderLatex(item.tex, true) : '';
+      });
+      html = html.replace(/VNCTXMATHD(\d+)END/g, function (_, idxStr) {
+        const item = extracted.expressions[parseInt(idxStr, 10)];
+        return item ? renderLatex(item.tex, true) : '';
+      });
+      html = html.replace(/VNCTXMATHI(\d+)END/g, function (_, idxStr) {
+        const item = extracted.expressions[parseInt(idxStr, 10)];
+        return item ? renderLatex(item.tex, false) : '';
+      });
+
+      return html;
+    }
+
+    contentEl.addEventListener('click', function (ev) {
+      const target = ev.target;
+      if (target && target.tagName === 'IMG' && target.src) {
+        openLightbox(target.src, target.alt || '');
+      }
+    });
+
+    window.updateSummary = function (markdown, photos, isStreaming, placeholderText, resetScroll) {
+      const wasStreaming = isCurrentlyStreaming;
+      isCurrentlyStreaming = !!isStreaming;
+
+      if (resetScroll) {
+        autoScrollPinned = true;
+      } else if (isCurrentlyStreaming && !wasStreaming) {
+        autoScrollPinned = true;
+      }
+
+      const safeMarkdown = typeof markdown === 'string' ? markdown : '';
+      const safePhotos = Array.isArray(photos) ? photos : [];
+
+      if (safeMarkdown.trim().length === 0) {
+        contentEl.innerHTML = '';
+        placeholderEl.textContent = placeholderText || '';
+        placeholderEl.style.display = placeholderText ? 'block' : 'none';
+        streamIndicatorEl.style.display = 'none';
+        renderPhotosGallery([], true);
+        updateScrollBtn();
+        return;
+      }
+
+      placeholderEl.style.display = 'none';
+      contentEl.innerHTML = renderMarkdownAndMath(safeMarkdown, safePhotos);
+      streamIndicatorEl.style.display = isCurrentlyStreaming ? 'flex' : 'none';
+      renderPhotosGallery(safePhotos, isCurrentlyStreaming);
+
+      if (resetScroll && !isCurrentlyStreaming) {
+        isProgrammaticScroll = true;
+        window.scrollTo(0, 0);
+        lastScrollY = 0;
+        setTimeout(function () { isProgrammaticScroll = false; }, 60);
+      } else if (isCurrentlyStreaming && autoScrollPinned) {
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            if (isCurrentlyStreaming && autoScrollPinned) {
+              scrollToBottomNow(false);
+            }
+          });
+        });
+      }
+      updateScrollBtn();
+    };
+  })();
+  </script>
+</body>
+</html>
