@@ -12,6 +12,11 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,6 +48,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -362,6 +369,7 @@ fun NoteEditor(
             note.photoPathList().filter { File(it).exists() }
         }
         var showCreateSummaryDialog by remember(note.id) { mutableStateOf(false) }
+        var isAudioPlayerExpanded by remember(note.id) { mutableStateOf(false) }
 
         val isReadOnlyTranscript = status == NoteStatus.TRANSCRIBING || status == NoteStatus.RECORDING
         val canStartSummarize = !isBusyTranscribing && !isReadOnlyTranscript &&
@@ -466,136 +474,171 @@ fun NoteEditor(
                 }
             }
 
-            OutlinedTextField(
-                value = titleState,
-                onValueChange = { input ->
-                    val cleanInput = input.replace("\n", "").replace("\r", "")
-                    if (cleanInput.length <= 100) {
-                        titleState = cleanInput
-                        onTitleChange(note.id, cleanInput)
-                    }
-                },
-                singleLine = true,
-                maxLines = 1,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                textStyle = MaterialTheme.typography.headlineSmall.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color.Transparent,
-                    unfocusedBorderColor = Color.Transparent,
-                    disabledBorderColor = Color.Transparent,
-                    errorBorderColor = Color.Transparent
-                ),
-                placeholder = {
-                    Text("Название заметки", style = MaterialTheme.typography.headlineSmall)
-                }
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    value = titleState,
+                    onValueChange = { input ->
+                        val cleanInput = input.replace("\n", "").replace("\r", "")
+                        if (cleanInput.length <= 100) {
+                            titleState = cleanInput
+                            onTitleChange(note.id, cleanInput)
+                        }
+                    },
+                    singleLine = true,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        disabledBorderColor = Color.Transparent,
+                        errorBorderColor = Color.Transparent
+                    ),
+                    placeholder = {
+                        Text("Название заметки", style = MaterialTheme.typography.headlineSmall)
+                    }
+                )
 
-            val metaParts = buildList {
-                add(note.formattedDate())
-                note.formattedDuration()?.let { add("Длительность: $it") }
-                note.modelUsed?.takeIf { it.isNotBlank() }?.let { add(it) }
-            }
-            Text(
-                text = metaParts.joinToString(" • "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-
-            if (audioFileExists && status != NoteStatus.RECORDING && note.audioPath != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                AudioPlayerCard(
-                    audioPath = note.audioPath,
-                    fallbackDurationMs = note.durationMs,
-                    playbackState = playbackState,
-                    retranscribeEnabled = !isBusyTranscribing,
-                    onTogglePlay = { onTogglePlayAudio(note.audioPath) },
-                    onSeekTo = { targetMs -> onSeekAudioTo(note.audioPath, targetMs) },
-                    onSkipRelative = { deltaMs -> onSkipAudioRelative(note.audioPath, deltaMs) },
-                    onCycleSpeed = onCyclePlaybackSpeed,
-                    onRetranscribe = { onRetranscribe(note.id) }
+                NoteInfoIconButton(
+                    noteId = note.id,
+                    formattedDate = note.formattedDate(),
+                    formattedDuration = note.formattedDuration(),
+                    asrModelUsed = note.modelUsed,
+                    hasSummary = summaryState.isNotBlank(),
+                    summaryModelUsed = note.summaryModelUsed,
+                    attachedPhotosCount = attachedPhotos.size
                 )
             }
 
-            if (!isReadOnlyTranscript) {
-                Spacer(modifier = Modifier.height(8.dp))
-                val showQuickCreateSummary = activeTab != EditorViewTab.SUMMARY &&
+            val canShowAudioPlayer = audioFileExists && status != NoteStatus.RECORDING && note.audioPath != null
+            val isPlayingThisNoteAudio = canShowAudioPlayer &&
+                playbackState.audioPath == note.audioPath &&
+                playbackState.isPlaying
+
+            if (!isReadOnlyTranscript || canShowAudioPlayer) {
+                Spacer(modifier = Modifier.height(4.dp))
+                val showQuickCreateSummary = !isReadOnlyTranscript &&
+                    activeTab != EditorViewTab.SUMMARY &&
                     summaryState.isBlank() &&
                     canStartSummarize
+                val hasLeftControls = canShowAudioPlayer || showQuickCreateSummary
 
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (showQuickCreateSummary) {
+                    horizontalArrangement = if (hasLeftControls) {
                         Arrangement.SpaceBetween
                     } else {
                         Arrangement.End
                     },
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (showQuickCreateSummary) {
-                        Button(
-                            onClick = {
-                                if (activeLlmModelName == null) {
-                                    onOpenLlmModelManager()
-                                } else {
-                                    showCreateSummaryDialog = true
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                    if (hasLeftControls) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_ci_summary),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Создать конспект", style = MaterialTheme.typography.labelSmall)
+                            if (canShowAudioPlayer) {
+                                AudioPlayerToggleIconButton(
+                                    expanded = isAudioPlayerExpanded,
+                                    isPlaying = isPlayingThisNoteAudio,
+                                    onClick = { isAudioPlayerExpanded = !isAudioPlayerExpanded }
+                                )
+                            }
+                            if (showQuickCreateSummary) {
+                                Button(
+                                    onClick = {
+                                        if (activeLlmModelName == null) {
+                                            onOpenLlmModelManager()
+                                        } else {
+                                            showCreateSummaryDialog = true
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_summary),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Создать конспект", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (hasClickableTimestamps) {
+                    if (!isReadOnlyTranscript) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (hasClickableTimestamps) {
+                                EditorModeTabButton(
+                                    selected = activeTab == EditorViewTab.TIMESTAMPS,
+                                    iconRes = R.drawable.ic_ci_clock,
+                                    label = "Таймкоды",
+                                    onClick = { activeTab = EditorViewTab.TIMESTAMPS }
+                                )
+                            }
                             EditorModeTabButton(
-                                selected = activeTab == EditorViewTab.TIMESTAMPS,
-                                iconRes = R.drawable.ic_ci_clock,
-                                label = "Таймкоды",
-                                onClick = { activeTab = EditorViewTab.TIMESTAMPS }
+                                selected = activeTab == EditorViewTab.TRANSCRIPT,
+                                iconRes = R.drawable.ic_ci_edit,
+                                label = "Редактор",
+                                onClick = { activeTab = EditorViewTab.TRANSCRIPT }
+                            )
+                            EditorModeTabButton(
+                                selected = activeTab == EditorViewTab.SUMMARY,
+                                iconRes = R.drawable.ic_ci_summary,
+                                label = "Конспект",
+                                hasContentDot = summaryState.isNotBlank() && activeTab != EditorViewTab.SUMMARY,
+                                onClick = { activeTab = EditorViewTab.SUMMARY }
                             )
                         }
-                        EditorModeTabButton(
-                            selected = activeTab == EditorViewTab.TRANSCRIPT,
-                            iconRes = R.drawable.ic_ci_edit,
-                            label = "Редактор",
-                            onClick = { activeTab = EditorViewTab.TRANSCRIPT }
-                        )
-                        EditorModeTabButton(
-                            selected = activeTab == EditorViewTab.SUMMARY,
-                            iconRes = R.drawable.ic_ci_summary,
-                            label = "Конспект",
-                            hasContentDot = summaryState.isNotBlank() && activeTab != EditorViewTab.SUMMARY,
-                            onClick = { activeTab = EditorViewTab.SUMMARY }
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = canShowAudioPlayer && isAudioPlayerExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                val audioPath = note.audioPath
+                if (audioPath != null) {
+                    Column {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AudioPlayerCard(
+                            audioPath = audioPath,
+                            fallbackDurationMs = note.durationMs,
+                            playbackState = playbackState,
+                            retranscribeEnabled = !isBusyTranscribing,
+                            onTogglePlay = { onTogglePlayAudio(audioPath) },
+                            onSeekTo = { targetMs -> onSeekAudioTo(audioPath, targetMs) },
+                            onSkipRelative = { deltaMs -> onSkipAudioRelative(audioPath, deltaMs) },
+                            onCycleSpeed = onCyclePlaybackSpeed,
+                            onRetranscribe = { onRetranscribe(note.id) }
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             when {
                 !isReadOnlyTranscript && activeTab == EditorViewTab.SUMMARY -> {
                     SummaryTabContent(
                         noteId = note.id,
                         summaryText = summaryState,
-                        summaryModelUsed = note.summaryModelUsed,
                         activeLlmModelName = activeLlmModelName,
                         attachedPhotos = attachedPhotos,
                         isSummarizing = isSummarizingNow,
@@ -666,29 +709,37 @@ fun NoteEditor(
                 }
 
                 else -> {
-                    OutlinedTextField(
-                        value = textState,
-                        onValueChange = { updated ->
-                            if (!isReadOnlyTranscript) {
+                    if (isReadOnlyTranscript) {
+                        StreamingAutoScrollTextBox(
+                            noteId = note.id,
+                            text = textState,
+                            placeholder = "Текст расшифровки или заметки...",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = textState,
+                            onValueChange = { updated ->
                                 textState = updated
                                 onTextChange(note.id, updated)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                            ),
+                            placeholder = {
+                                Text("Текст расшифровки или заметки...")
                             }
-                        },
-                        readOnly = isReadOnlyTranscript,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                        ),
-                        placeholder = {
-                            Text("Текст расшифровки или заметки...")
-                        }
-                    )
+                        )
+                    }
                 }
             }
 
@@ -832,12 +883,174 @@ private fun EditorModeTabButton(
     }
 }
 
+@Composable
+private fun NoteInfoIconButton(
+    noteId: String,
+    formattedDate: String,
+    formattedDuration: String?,
+    asrModelUsed: String?,
+    hasSummary: Boolean,
+    summaryModelUsed: String?,
+    attachedPhotosCount: Int
+) {
+    var expanded by remember(noteId) { mutableStateOf(false) }
+
+    Box {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = if (expanded) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            },
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+            ),
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = !expanded }
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_ci_info),
+                    contentDescription = "Информация о заметке",
+                    tint = if (expanded) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 240.dp, max = 340.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Информация о заметке",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+
+                NoteInfoRow(label = "Дата и время", value = formattedDate)
+
+                formattedDuration?.let { duration ->
+                    NoteInfoRow(label = "Длительность", value = duration)
+                }
+
+                asrModelUsed?.takeIf { it.isNotBlank() }?.let { model ->
+                    NoteInfoRow(label = "Модель расшифровки", value = model)
+                }
+
+                val summaryInfo = if (!hasSummary) {
+                    "Конспект не создан"
+                } else {
+                    summaryModelUsed?.takeIf { it.isNotBlank() } ?: "Создан"
+                }
+                NoteInfoRow(label = "Конспект", value = summaryInfo)
+
+                if (attachedPhotosCount > 0) {
+                    NoteInfoRow(label = "Прикреплённые фото", value = attachedPhotosCount.toString())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteInfoRow(
+    label: String,
+    value: String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun AudioPlayerToggleIconButton(
+    expanded: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit
+) {
+    val bgColor = when {
+        expanded -> MaterialTheme.colorScheme.primary
+        isPlaying -> MaterialTheme.colorScheme.secondaryContainer
+        else -> Color.Transparent
+    }
+    val borderColor = when {
+        expanded -> MaterialTheme.colorScheme.primary
+        isPlaying -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.outline
+    }
+    val iconTint = when {
+        expanded -> MaterialTheme.colorScheme.onPrimary
+        isPlaying -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_ci_headphones),
+                contentDescription = if (expanded) "Свернуть аудиоплеер" else "Показать аудиоплеер",
+                tint = iconTint,
+                modifier = Modifier.size(15.dp)
+            )
+            if (isPlaying && !expanded) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondary)
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SummaryTabContent(
     noteId: String,
     summaryText: String,
-    summaryModelUsed: String?,
     activeLlmModelName: String?,
     attachedPhotos: List<String>,
     isSummarizing: Boolean,
@@ -1017,56 +1230,20 @@ private fun SummaryTabContent(
                 )
 
                 if (!isSummarizing) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    OutlinedButton(
+                        onClick = onStartSummarize,
+                        enabled = canSummarize,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = onOpenLlmManager,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_ci_settings),
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text("Модель", style = MaterialTheme.typography.labelSmall)
-                        }
-                        OutlinedButton(
-                            onClick = onStartSummarize,
-                            enabled = canSummarize,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_ci_reload),
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text("Пересоздать", style = MaterialTheme.typography.labelSmall)
-                        }
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_reload),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Пересоздать", style = MaterialTheme.typography.labelSmall)
                     }
-                }
-            }
-
-            if (!isSummarizing) {
-                val infoText = buildList {
-                    summaryModelUsed?.takeIf { it.isNotBlank() }?.let { add("Создано: $it") }
-                    if (attachedPhotos.isNotEmpty()) add("Фото: ${attachedPhotos.size}")
-                }.joinToString(" • ")
-
-                if (infoText.isNotBlank()) {
-                    Text(
-                        text = infoText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 2.dp)
-                    )
                 }
             }
 
@@ -1088,7 +1265,8 @@ private fun SummaryTabContent(
 
                 SummaryDisplayMode.EDITOR -> {
                     if (isSummarizing) {
-                        StreamingRawMarkdownBox(
+                        StreamingAutoScrollTextBox(
+                            noteId = noteId,
                             text = summaryText,
                             placeholder = streamingPlaceholder,
                             modifier = Modifier
@@ -1199,21 +1377,23 @@ private fun SummaryModeSegmentButton(
 }
 
 @Composable
-private fun StreamingRawMarkdownBox(
+private fun StreamingAutoScrollTextBox(
+    noteId: String,
     text: String,
     placeholder: String,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
-    var autoScrollPinned by remember { mutableStateOf(true) }
-    var lastObservedScroll by remember { mutableIntStateOf(0) }
+    var autoScrollPinned by remember(noteId) { mutableStateOf(true) }
+    var lastObservedScroll by remember(noteId) { mutableIntStateOf(0) }
+    var isProgrammaticScroll by remember(noteId) { mutableStateOf(false) }
 
-    LaunchedEffect(scrollState) {
+    LaunchedEffect(scrollState, noteId) {
         snapshotFlow { Triple(scrollState.value, scrollState.maxValue, scrollState.isScrollInProgress) }
             .collect { (value, maxVal, inProgress) ->
                 val distFromBottom = maxVal - value
-                if (inProgress) {
+                if (inProgress && !isProgrammaticScroll) {
                     if (value < lastObservedScroll - 4 && distFromBottom > 80) {
                         autoScrollPinned = false
                     } else if (distFromBottom <= 48) {
@@ -1224,9 +1404,25 @@ private fun StreamingRawMarkdownBox(
             }
     }
 
-    LaunchedEffect(scrollState.maxValue, autoScrollPinned) {
-        if (autoScrollPinned && text.isNotEmpty()) {
+    LaunchedEffect(noteId) {
+        autoScrollPinned = true
+        lastObservedScroll = 0
+        isProgrammaticScroll = true
+        try {
             scrollState.scrollTo(scrollState.maxValue)
+        } finally {
+            isProgrammaticScroll = false
+        }
+    }
+
+    LaunchedEffect(noteId, scrollState.maxValue, autoScrollPinned) {
+        if (autoScrollPinned && text.isNotEmpty()) {
+            isProgrammaticScroll = true
+            try {
+                scrollState.scrollTo(scrollState.maxValue)
+            } finally {
+                isProgrammaticScroll = false
+            }
         }
     }
 
@@ -1273,7 +1469,12 @@ private fun StreamingRawMarkdownBox(
                         .clickable {
                             autoScrollPinned = true
                             scope.launch {
-                                scrollState.animateScrollTo(scrollState.maxValue)
+                                isProgrammaticScroll = true
+                                try {
+                                    scrollState.animateScrollTo(scrollState.maxValue)
+                                } finally {
+                                    isProgrammaticScroll = false
+                                }
                             }
                         }
                 ) {
