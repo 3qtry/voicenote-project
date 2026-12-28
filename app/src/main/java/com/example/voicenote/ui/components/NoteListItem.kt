@@ -88,7 +88,8 @@ fun NoteListItem(
                 Text(
                     text = rightLabel,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
             if (note.text.isNotBlank()) {

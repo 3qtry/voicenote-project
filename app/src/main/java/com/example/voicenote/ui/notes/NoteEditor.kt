@@ -51,6 +51,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -377,6 +378,7 @@ fun NoteEditor(
 
         if (showCreateSummaryDialog) {
             CreateSummaryDialog(
+                isCompact = isCompactWindow,
                 activeLlmModelName = activeLlmModelName,
                 activeLlmSupportsVision = activeLlmSupportsVision,
                 attachedPhotos = attachedPhotos,
@@ -400,7 +402,10 @@ fun NoteEditor(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(
+                    horizontal = if (isCompactWindow) 12.dp else 16.dp,
+                    vertical = if (isCompactWindow) 8.dp else 12.dp
+                )
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -581,12 +586,13 @@ fun NoteEditor(
                     }
 
                     if (!isReadOnlyTranscript) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(if (isCompactWindow) 4.dp else 6.dp)) {
                             if (hasClickableTimestamps) {
                                 EditorModeTabButton(
                                     selected = activeTab == EditorViewTab.TIMESTAMPS,
                                     iconRes = R.drawable.ic_ci_clock,
                                     label = "Таймкоды",
+                                    isCompact = isCompactWindow,
                                     onClick = { activeTab = EditorViewTab.TIMESTAMPS }
                                 )
                             }
@@ -594,6 +600,7 @@ fun NoteEditor(
                                 selected = activeTab == EditorViewTab.TRANSCRIPT,
                                 iconRes = R.drawable.ic_ci_edit,
                                 label = "Редактор",
+                                isCompact = isCompactWindow,
                                 onClick = { activeTab = EditorViewTab.TRANSCRIPT }
                             )
                             EditorModeTabButton(
@@ -601,6 +608,7 @@ fun NoteEditor(
                                 iconRes = R.drawable.ic_ci_summary,
                                 label = "Конспект",
                                 hasContentDot = summaryState.isNotBlank() && activeTab != EditorViewTab.SUMMARY,
+                                isCompact = isCompactWindow,
                                 onClick = { activeTab = EditorViewTab.SUMMARY }
                             )
                         }
@@ -626,7 +634,8 @@ fun NoteEditor(
                             onSeekTo = { targetMs -> onSeekAudioTo(audioPath, targetMs) },
                             onSkipRelative = { deltaMs -> onSkipAudioRelative(audioPath, deltaMs) },
                             onCycleSpeed = onCyclePlaybackSpeed,
-                            onRetranscribe = { onRetranscribe(note.id) }
+                            onRetranscribe = { onRetranscribe(note.id) },
+                            isCompact = isCompactWindow
                         )
                     }
                 }
@@ -638,6 +647,7 @@ fun NoteEditor(
                 !isReadOnlyTranscript && activeTab == EditorViewTab.SUMMARY -> {
                     SummaryTabContent(
                         noteId = note.id,
+                        isCompact = isCompactWindow,
                         summaryText = summaryState,
                         activeLlmModelName = activeLlmModelName,
                         attachedPhotos = attachedPhotos,
@@ -743,12 +753,13 @@ fun NoteEditor(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(if (isCompactWindow) 8.dp else 12.dp))
 
             ActionToolbar(
                 hasAudioFile = audioFileExists,
                 hasSummary = summaryState.isNotBlank(),
                 isSavingPackage = isSavingPackage,
+                isCompact = isCompactWindow,
                 onShareSummaryMarkdown = {
                     NoteExporter.exportSummaryFile(
                         context = context,
@@ -841,12 +852,16 @@ private fun EditorModeTabButton(
     iconRes: Int,
     label: String,
     hasContentDot: Boolean = false,
+    isCompact: Boolean = false,
     onClick: () -> Unit
 ) {
+    val padding = PaddingValues(horizontal = if (isCompact) 9.dp else 12.dp, vertical = 4.dp)
+    val iconSpacer = if (isCompact) 4.dp else 5.dp
+
     if (selected) {
         Button(
             onClick = onClick,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            contentPadding = padding,
             modifier = Modifier.height(32.dp)
         ) {
             Icon(
@@ -854,13 +869,13 @@ private fun EditorModeTabButton(
                 contentDescription = null,
                 modifier = Modifier.size(14.dp)
             )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall)
+            Spacer(modifier = Modifier.width(iconSpacer))
+            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
         }
     } else {
         OutlinedButton(
             onClick = onClick,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            contentPadding = padding,
             modifier = Modifier.height(32.dp)
         ) {
             Icon(
@@ -868,10 +883,10 @@ private fun EditorModeTabButton(
                 contentDescription = null,
                 modifier = Modifier.size(14.dp)
             )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall)
+            Spacer(modifier = Modifier.width(iconSpacer))
+            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
             if (hasContentDot) {
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Box(
                     modifier = Modifier
                         .size(6.dp)
@@ -1050,6 +1065,7 @@ private fun AudioPlayerToggleIconButton(
 @Composable
 private fun SummaryTabContent(
     noteId: String,
+    isCompact: Boolean,
     summaryText: String,
     activeLlmModelName: String?,
     attachedPhotos: List<String>,
@@ -1082,12 +1098,13 @@ private fun SummaryTabContent(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(24.dp),
+                        .padding(if (isCompact) 18.dp else 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.widthIn(max = 420.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_ci_book),
@@ -1099,7 +1116,8 @@ private fun SummaryTabContent(
                             text = "Конспект ещё не создан",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
                         )
                         Text(
                             text = "Выберите короткий, средний или подробный формат. Локальная модель загружается в память только по нажатию и сразу выгружается после завершения.",
@@ -1117,13 +1135,14 @@ private fun SummaryTabContent(
                                     text = "Модель: $activeLlmModelName",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
                             }
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
                                     onClick = onStartSummarize,
@@ -1135,7 +1154,7 @@ private fun SummaryTabContent(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Создать конспект")
+                                    Text("Создать конспект", maxLines = 1)
                                 }
                                 OutlinedButton(onClick = onOpenLlmManager) {
                                     Icon(
@@ -1144,7 +1163,7 @@ private fun SummaryTabContent(
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Модели LLM")
+                                    Text("Модели LLM", maxLines = 1)
                                 }
                             }
 
@@ -1152,18 +1171,29 @@ private fun SummaryTabContent(
                                 Text(
                                     text = "Сначала дождитесь расшифровки, добавьте текст или прикрепите фото доски.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         } else {
-                            Button(onClick = onOpenLlmManager) {
+                            Button(
+                                onClick = onOpenLlmManager,
+                                contentPadding = PaddingValues(
+                                    horizontal = if (isCompact) 16.dp else 20.dp,
+                                    vertical = 10.dp
+                                )
+                            ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_ci_download),
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Установить модель для конспектов")
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isCompact) "Установить модель" else "Установить модель для конспектов",
+                                    maxLines = 1,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -1233,7 +1263,10 @@ private fun SummaryTabContent(
                     OutlinedButton(
                         onClick = onStartSummarize,
                         enabled = canSummarize,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(
+                            horizontal = if (isCompact) 8.dp else 10.dp,
+                            vertical = 4.dp
+                        ),
                         modifier = Modifier.height(32.dp)
                     ) {
                         Icon(
@@ -1242,7 +1275,7 @@ private fun SummaryTabContent(
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("Пересоздать", style = MaterialTheme.typography.labelSmall)
+                        Text("Пересоздать", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
             }
@@ -1493,6 +1526,7 @@ private fun StreamingAutoScrollTextBox(
 
 @Composable
 private fun CreateSummaryDialog(
+    isCompact: Boolean,
     activeLlmModelName: String?,
     activeLlmSupportsVision: Boolean,
     attachedPhotos: List<String>,
@@ -1524,7 +1558,7 @@ private fun CreateSummaryDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .fillMaxWidth(if (isCompact) 0.95f else 0.92f)
                 .widthIn(max = 580.dp)
                 .heightIn(max = 720.dp),
             shape = RoundedCornerShape(16.dp),
@@ -1535,15 +1569,18 @@ private fun CreateSummaryDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(if (isCompact) 16.dp else 22.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_ci_summary),
                             contentDescription = null,
@@ -1553,17 +1590,33 @@ private fun CreateSummaryDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (isRegenerate) "Пересоздать конспект" else "Создание конспекта",
-                            style = MaterialTheme.typography.titleLarge,
+                            style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    TextButton(onClick = onDismiss) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_ci_close),
-                            contentDescription = "Закрыть",
-                            modifier = Modifier.size(16.dp)
-                        )
+                    if (isCompact) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_close),
+                                contentDescription = "Закрыть",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else {
+                        TextButton(onClick = onDismiss) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_close),
+                                contentDescription = "Закрыть",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1690,14 +1743,25 @@ private fun CreateSummaryDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Фото доски и слайды (${attachedPhotos.size})",
+                        text = if (isCompact) {
+                            "Фото и слайды (${attachedPhotos.size})"
+                        } else {
+                            "Фото доски и слайды (${attachedPhotos.size})"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     OutlinedButton(
                         onClick = { photoPickerLauncher.launch(arrayOf("image/*")) },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(
+                            horizontal = if (isCompact) 10.dp else 12.dp,
+                            vertical = 4.dp
+                        ),
                         modifier = Modifier.height(34.dp)
                     ) {
                         Icon(
@@ -1705,8 +1769,12 @@ private fun CreateSummaryDialog(
                             contentDescription = null,
                             modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Добавить фото", style = MaterialTheme.typography.labelMedium)
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (isCompact) "Добавить" else "Добавить фото",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
                     }
                 }
 

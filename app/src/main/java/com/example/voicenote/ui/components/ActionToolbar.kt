@@ -1,13 +1,18 @@
 package com.example.voicenote.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +40,7 @@ fun ActionToolbar(
     hasAudioFile: Boolean,
     hasSummary: Boolean = false,
     isSavingPackage: Boolean = false,
+    isCompact: Boolean = false,
     onShareSummaryMarkdown: () -> Unit,
     onShareSummaryTxt: () -> Unit,
     onShareTranscriptMarkdown: () -> Unit,
@@ -83,124 +89,254 @@ fun ActionToolbar(
         )
     }
 
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box {
+    if (isCompact) {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = { showExportMenu = true },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_share),
+                        contentDescription = "Поделиться",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_chevron_down),
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+
+                ExportDropdownMenu(
+                    expanded = showExportMenu,
+                    hasSummary = hasSummary,
+                    hasAudioFile = hasAudioFile,
+                    onDismiss = { showExportMenu = false },
+                    onShareSummaryMarkdown = onShareSummaryMarkdown,
+                    onShareSummaryTxt = onShareSummaryTxt,
+                    onShareTranscriptMarkdown = onShareTranscriptMarkdown,
+                    onShareTranscriptTxt = onShareTranscriptTxt,
+                    onShareAudio = onShareAudio
+                )
+            }
+
             OutlinedButton(
-                onClick = { showExportMenu = true },
+                onClick = onCopy,
                 colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.primary
+                    contentColor = MaterialTheme.colorScheme.secondary
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_ci_copy),
+                    contentDescription = "Копировать",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            OutlinedButton(
+                onClick = { showDeleteConfirm = true },
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_ci_trash),
+                    contentDescription = "Удалить",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Button(
+                onClick = onSave,
+                enabled = !isSavingPackage,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_ci_save),
+                    contentDescription = if (isSavingPackage) "Сохранение..." else "Сохранить",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    } else {
+        FlowRow(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box {
+                OutlinedButton(
+                    onClick = { showExportMenu = true },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_share),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Поделиться")
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_chevron_down),
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+
+                ExportDropdownMenu(
+                    expanded = showExportMenu,
+                    hasSummary = hasSummary,
+                    hasAudioFile = hasAudioFile,
+                    onDismiss = { showExportMenu = false },
+                    onShareSummaryMarkdown = onShareSummaryMarkdown,
+                    onShareSummaryTxt = onShareSummaryTxt,
+                    onShareTranscriptMarkdown = onShareTranscriptMarkdown,
+                    onShareTranscriptTxt = onShareTranscriptTxt,
+                    onShareAudio = onShareAudio
+                )
+            }
+
+            OutlinedButton(
+                onClick = onCopy,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.secondary
                 )
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_ci_share),
-                    contentDescription = null,
+                    painter = painterResource(id = R.drawable.ic_ci_copy),
+                    contentDescription = "Copy",
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Поделиться")
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_ci_chevron_down),
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp)
-                )
+                Text("Копировать")
             }
 
-            DropdownMenu(
-                expanded = showExportMenu,
-                onDismissRequest = { showExportMenu = false }
+            OutlinedButton(
+                onClick = { showDeleteConfirm = true },
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                )
             ) {
-                if (hasSummary) {
-                    DropdownMenuItem(
-                        text = { Text("Отправить конспект в Markdown (.md)") },
-                        onClick = {
-                            showExportMenu = false
-                            onShareSummaryMarkdown()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Отправить конспект в текстовом файле (.txt)") },
-                        onClick = {
-                            showExportMenu = false
-                            onShareSummaryTxt()
-                        }
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text("Отправить расшифровку в Markdown (.md)") },
-                    onClick = {
-                        showExportMenu = false
-                        onShareTranscriptMarkdown()
-                    }
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_ci_trash),
+                    contentDescription = "Delete",
+                    modifier = Modifier.size(16.dp)
                 )
-                DropdownMenuItem(
-                    text = { Text("Отправить расшифровку в текстовом файле (.txt)") },
-                    onClick = {
-                        showExportMenu = false
-                        onShareTranscriptTxt()
-                    }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Удалить")
+            }
+
+            Button(
+                onClick = onSave,
+                enabled = !isSavingPackage,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 )
-                if (hasAudioFile) {
-                    DropdownMenuItem(
-                        text = { Text("Отправить аудиозапись (.wav)") },
-                        onClick = {
-                            showExportMenu = false
-                            onShareAudio()
-                        }
-                    )
-                }
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_ci_save),
+                    contentDescription = "Save",
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isSavingPackage) "Сохранение..." else "Сохранить")
             }
         }
+    }
+}
 
-        OutlinedButton(
-            onClick = onCopy,
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.secondary
+@Composable
+private fun ExportDropdownMenu(
+    expanded: Boolean,
+    hasSummary: Boolean,
+    hasAudioFile: Boolean,
+    onDismiss: () -> Unit,
+    onShareSummaryMarkdown: () -> Unit,
+    onShareSummaryTxt: () -> Unit,
+    onShareTranscriptMarkdown: () -> Unit,
+    onShareTranscriptTxt: () -> Unit,
+    onShareAudio: () -> Unit
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss
+    ) {
+        if (hasSummary) {
+            DropdownMenuItem(
+                text = { Text("Отправить конспект в Markdown (.md)") },
+                onClick = {
+                    onDismiss()
+                    onShareSummaryMarkdown()
+                }
             )
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_ci_copy),
-                contentDescription = "Copy",
-                modifier = Modifier.size(16.dp)
+            DropdownMenuItem(
+                text = { Text("Отправить конспект в текстовом файле (.txt)") },
+                onClick = {
+                    onDismiss()
+                    onShareSummaryTxt()
+                }
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Копировать")
         }
-
-        OutlinedButton(
-            onClick = { showDeleteConfirm = true },
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.error
+        DropdownMenuItem(
+            text = { Text("Отправить расшифровку в Markdown (.md)") },
+            onClick = {
+                onDismiss()
+                onShareTranscriptMarkdown()
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Отправить расшифровку в текстовом файле (.txt)") },
+            onClick = {
+                onDismiss()
+                onShareTranscriptTxt()
+            }
+        )
+        if (hasAudioFile) {
+            DropdownMenuItem(
+                text = { Text("Отправить аудиозапись (.wav)") },
+                onClick = {
+                    onDismiss()
+                    onShareAudio()
+                }
             )
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_ci_trash),
-                contentDescription = "Delete",
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Удалить")
-        }
-
-        Button(
-            onClick = onSave,
-            enabled = !isSavingPackage,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            )
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_ci_save),
-                contentDescription = "Save",
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(if (isSavingPackage) "Сохранение..." else "Сохранить")
         }
     }
 }

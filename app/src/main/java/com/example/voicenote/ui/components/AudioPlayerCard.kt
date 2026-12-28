@@ -47,6 +47,7 @@ fun AudioPlayerCard(
     onSkipRelative: (Long) -> Unit,
     onCycleSpeed: () -> Unit,
     onRetranscribe: () -> Unit,
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isThisNoteLoaded = playbackState.audioPath == audioPath
@@ -88,20 +89,21 @@ fun AudioPlayerCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(
+                    horizontal = if (isCompact) 10.dp else 14.dp,
+                    vertical = if (isCompact) 8.dp else 10.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 0.dp)
         ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            if (isCompact) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
                         onClick = onTogglePlay,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
                         Icon(
@@ -109,56 +111,58 @@ fun AudioPlayerCard(
                                 id = if (isPlaying) R.drawable.ic_ci_pause else R.drawable.ic_ci_play
                             ),
                             contentDescription = if (isPlaying) "Пауза" else "Слушать",
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(14.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = if (isPlaying) "Пауза" else "Слушать",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
 
                     OutlinedButton(
                         onClick = { onSkipRelative(-10_000L) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_ci_rewind),
                             contentDescription = "Назад 10с",
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("10с", style = MaterialTheme.typography.labelSmall)
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text("10с", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
 
                     OutlinedButton(
                         onClick = { onSkipRelative(10_000L) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Text("10с", style = MaterialTheme.typography.labelSmall)
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("10с", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Spacer(modifier = Modifier.width(3.dp))
                         Icon(
                             painter = painterResource(id = R.drawable.ic_ci_forward),
                             contentDescription = "Вперёд 10с",
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
                     }
 
                     OutlinedButton(
                         onClick = onCycleSpeed,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Text(speedText, style = MaterialTheme.typography.labelMedium)
+                        Text(speedText, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
 
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "${formatTimeMs(displayedPositionMs)} / ${formatTimeMs(totalDurationMs)}",
@@ -169,15 +173,107 @@ fun AudioPlayerCard(
                         onClick = onRetranscribe,
                         enabled = retranscribeEnabled,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.height(32.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_ci_reload),
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Перерасшифровать", style = MaterialTheme.typography.labelSmall)
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Перерасшифровать", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
+            } else {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Button(
+                            onClick = onTogglePlay,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    id = if (isPlaying) R.drawable.ic_ci_pause else R.drawable.ic_ci_play
+                                ),
+                                contentDescription = if (isPlaying) "Пауза" else "Слушать",
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isPlaying) "Пауза" else "Слушать",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { onSkipRelative(-10_000L) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_rewind),
+                                contentDescription = "Назад 10с",
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("10с", style = MaterialTheme.typography.labelSmall)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onSkipRelative(10_000L) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("10с", style = MaterialTheme.typography.labelSmall)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_forward),
+                                contentDescription = "Вперёд 10с",
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onCycleSpeed,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text(speedText, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "${formatTimeMs(displayedPositionMs)} / ${formatTimeMs(totalDurationMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onRetranscribe,
+                            enabled = retranscribeEnabled,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_reload),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Перерасшифровать", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }

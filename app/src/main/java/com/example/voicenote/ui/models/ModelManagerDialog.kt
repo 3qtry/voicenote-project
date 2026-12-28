@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -65,10 +69,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("BatteryLife")
 @Composable
 fun ModelManagerDialog(
     initialTab: Int = 0,
+    isCompact: Boolean = false,
     installedModels: List<InstalledAsrModel>,
     activeModelId: String?,
     modelsWithUpdates: Set<String>,
@@ -154,7 +160,7 @@ fun ModelManagerDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .fillMaxWidth(if (isCompact) 0.95f else 0.92f)
                 .widthIn(max = 760.dp)
                 .heightIn(max = 800.dp),
             shape = RoundedCornerShape(16.dp),
@@ -164,77 +170,139 @@ fun ModelManagerDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp)
+                    .padding(if (isCompact) 16.dp else 24.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Менеджер моделей",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val checkSubtitle = remember(selectedTab, lastUpdateCheckMs, isCheckingUpdates) {
-                            if (selectedTab == 1) {
-                                "Локальные LLM (.gguf) • Загружаются только при создании конспекта"
-                            } else {
-                                when {
-                                    isCheckingUpdates -> "Проверка обновлений на Hugging Face..."
-                                    lastUpdateCheckMs > 0L -> {
-                                        val sdf = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.forLanguageTag("ru"))
-                                        "Фоновая автопроверка раз в 3 дня • Проверено: ${sdf.format(Date(lastUpdateCheckMs))}"
+                val checkSubtitle = remember(selectedTab, lastUpdateCheckMs, isCheckingUpdates) {
+                    if (selectedTab == 1) {
+                        "Локальные LLM (.gguf) • Загружаются только при создании конспекта"
+                    } else {
+                        when {
+                            isCheckingUpdates -> "Проверка обновлений на Hugging Face..."
+                            lastUpdateCheckMs > 0L -> {
+                                val sdf = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.forLanguageTag("ru"))
+                                "Фоновая автопроверка раз в 3 дня • Проверено: ${sdf.format(Date(lastUpdateCheckMs))}"
+                            }
+                            else -> "Модели работают офлайн • Автопроверка обновлений раз в 3 дня"
+                        }
+                    }
+                }
+
+                if (isCompact) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Менеджер моделей",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (selectedTab == 0) {
+                                    OutlinedButton(
+                                        onClick = onCheckUpdatesNow,
+                                        enabled = !isAsrBusy && !isCheckingUpdates && installedModels.isNotEmpty(),
+                                        contentPadding = PaddingValues(0.dp),
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_ci_reload),
+                                            contentDescription = "Проверить обновления",
+                                            modifier = Modifier.size(15.dp)
+                                        )
                                     }
-                                    else -> "Модели работают офлайн • Автопроверка обновлений раз в 3 дня"
+                                }
+                                IconButton(
+                                    onClick = onDismiss,
+                                    enabled = !isAnyBusy,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_close),
+                                        contentDescription = "Закрыть",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
+
                         Text(
                             text = checkSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-
+                } else {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (selectedTab == 0) {
-                            OutlinedButton(
-                                onClick = onCheckUpdatesNow,
-                                enabled = !isAsrBusy && !isCheckingUpdates && installedModels.isNotEmpty(),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.height(34.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_ci_reload),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isCheckingUpdates) "Проверка..." else "Проверить",
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Менеджер моделей",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = checkSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
 
-                        TextButton(
-                            onClick = onDismiss,
-                            enabled = !isAnyBusy
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_ci_close),
-                                contentDescription = "Закрыть",
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Закрыть")
+                            if (selectedTab == 0) {
+                                OutlinedButton(
+                                    onClick = onCheckUpdatesNow,
+                                    enabled = !isAsrBusy && !isCheckingUpdates && installedModels.isNotEmpty(),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_reload),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isCheckingUpdates) "Проверка..." else "Проверить",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+
+                            TextButton(
+                                onClick = onDismiss,
+                                enabled = !isAnyBusy
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_ci_close),
+                                    contentDescription = "Закрыть",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Закрыть")
+                            }
                         }
                     }
                 }
@@ -246,13 +314,30 @@ fun ModelManagerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val asrTabLabel = "Речь (ASR) • ${installedModels.size}"
-                    val llmTabLabel = "Конспект (LLM) • ${installedLlmModels.size}"
+                    val asrTabLabel = if (isCompact) {
+                        "Речь (${installedModels.size})"
+                    } else {
+                        "Речь (ASR) • ${installedModels.size}"
+                    }
+                    val llmTabLabel = if (isCompact) {
+                        "Конспект (${installedLlmModels.size})"
+                    } else {
+                        "Конспект (LLM) • ${installedLlmModels.size}"
+                    }
+                    val tabPadding = PaddingValues(
+                        horizontal = if (isCompact) 8.dp else 14.dp,
+                        vertical = 6.dp
+                    )
+                    val tabTextStyle = if (isCompact) {
+                        MaterialTheme.typography.labelSmall
+                    } else {
+                        MaterialTheme.typography.labelMedium
+                    }
 
                     if (selectedTab == 0) {
                         Button(
                             onClick = { selectedTab = 0 },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            contentPadding = tabPadding,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(36.dp)
@@ -262,12 +347,17 @@ fun ModelManagerDialog(
                                 contentDescription = null,
                                 modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(asrTabLabel, style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
+                            Text(
+                                text = asrTabLabel,
+                                style = tabTextStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         OutlinedButton(
                             onClick = { selectedTab = 1 },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            contentPadding = tabPadding,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(36.dp)
@@ -277,13 +367,18 @@ fun ModelManagerDialog(
                                 contentDescription = null,
                                 modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(llmTabLabel, style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
+                            Text(
+                                text = llmTabLabel,
+                                style = tabTextStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     } else {
                         OutlinedButton(
                             onClick = { selectedTab = 0 },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            contentPadding = tabPadding,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(36.dp)
@@ -293,12 +388,17 @@ fun ModelManagerDialog(
                                 contentDescription = null,
                                 modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(asrTabLabel, style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
+                            Text(
+                                text = asrTabLabel,
+                                style = tabTextStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         Button(
                             onClick = { selectedTab = 1 },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            contentPadding = tabPadding,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(36.dp)
@@ -308,8 +408,13 @@ fun ModelManagerDialog(
                                 contentDescription = null,
                                 modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(llmTabLabel, style = MaterialTheme.typography.labelMedium)
+                            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
+                            Text(
+                                text = llmTabLabel,
+                                style = tabTextStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -356,6 +461,7 @@ fun ModelManagerDialog(
                                     isActive = model.id == activeModelId,
                                     hasUpdate = model.id in modelsWithUpdates,
                                     enabled = !isAsrBusy,
+                                    isCompact = isCompact,
                                     onSelect = { onSelectModel(model.id) },
                                     onUpdate = { onUpdateInstalledModel(model) },
                                     onDelete = { onDeleteModel(model.id) }
@@ -398,7 +504,7 @@ fun ModelManagerDialog(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Spacer(modifier = Modifier.width(if (isCompact) 8.dp else 12.dp))
                                     if (ignoringBatteryOpt) {
                                         Surface(
                                             shape = RoundedCornerShape(20.dp),
@@ -484,41 +590,81 @@ fun ModelManagerDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    zipPickerLauncher.launch(
-                                        arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")
+                        if (isCompact) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        zipPickerLauncher.launch(
+                                            arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")
+                                        )
+                                    },
+                                    enabled = !isAsrBusy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_archive),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                },
-                                enabled = !isAsrBusy,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_ci_archive),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Импорт ZIP-архива")
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Импорт ZIP-архива", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        multiFilePickerLauncher.launch(arrayOf("*/*"))
+                                    },
+                                    enabled = !isAsrBusy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_folder),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Выбрать файлы (.onnx + tokens)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    multiFilePickerLauncher.launch(arrayOf("*/*"))
-                                },
-                                enabled = !isAsrBusy,
-                                modifier = Modifier.weight(1f)
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_ci_folder),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Выбрать файлы (.onnx + tokens)")
+                                OutlinedButton(
+                                    onClick = {
+                                        zipPickerLauncher.launch(
+                                            arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*")
+                                        )
+                                    },
+                                    enabled = !isAsrBusy,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_archive),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Импорт ZIP-архива")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        multiFilePickerLauncher.launch(arrayOf("*/*"))
+                                    },
+                                    enabled = !isAsrBusy,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_folder),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Выбрать файлы (.onnx + tokens)")
+                                }
                             }
                         }
 
@@ -532,6 +678,7 @@ fun ModelManagerDialog(
                                 isInstalled = isInstalled,
                                 hasUpdate = preset.id in modelsWithUpdates,
                                 enabled = !isAsrBusy,
+                                isCompact = isCompact,
                                 onDownload = { onDownloadPreset(preset) }
                             )
                         }
@@ -545,18 +692,14 @@ fun ModelManagerDialog(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            if (isCompact) {
                                 OutlinedTextField(
                                     value = customRepoInput,
                                     onValueChange = { customRepoInput = it },
-                                    placeholder = { Text("автор/репозиторий (например, Altushkins/GigaAM-v4-onnx)") },
+                                    placeholder = { Text("автор/репозиторий (напр. Altushkins/GigaAM-v4-onnx)") },
                                     singleLine = true,
                                     enabled = !isAsrBusy,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                                 Button(
                                     onClick = {
@@ -564,7 +707,8 @@ fun ModelManagerDialog(
                                             onDownloadCustomRepo(customRepoInput)
                                         }
                                     },
-                                    enabled = !isAsrBusy && customRepoInput.isNotBlank()
+                                    enabled = !isAsrBusy && customRepoInput.isNotBlank(),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(
                                         painter = painterResource(id = R.drawable.ic_ci_download),
@@ -573,6 +717,37 @@ fun ModelManagerDialog(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Загрузить")
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = customRepoInput,
+                                        onValueChange = { customRepoInput = it },
+                                        placeholder = { Text("автор/репозиторий (например, Altushkins/GigaAM-v4-onnx)") },
+                                        singleLine = true,
+                                        enabled = !isAsrBusy,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (customRepoInput.isNotBlank()) {
+                                                onDownloadCustomRepo(customRepoInput)
+                                            }
+                                        },
+                                        enabled = !isAsrBusy && customRepoInput.isNotBlank()
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_ci_download),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Загрузить")
+                                    }
                                 }
                             }
                         }
@@ -617,6 +792,7 @@ fun ModelManagerDialog(
                                     model = model,
                                     isActive = model.id == activeLlmModelId,
                                     enabled = !isLlmBusy,
+                                    isCompact = isCompact,
                                     onSelect = { onSelectLlmModel(model.id) },
                                     onDelete = { onDeleteLlmModel(model.id) }
                                 )
@@ -642,7 +818,11 @@ fun ModelManagerDialog(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Выбрать .gguf (или .gguf + mmproj)")
+                            Text(
+                                text = "Выбрать .gguf (или .gguf + mmproj)",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -654,6 +834,7 @@ fun ModelManagerDialog(
                                 preset = preset,
                                 isInstalled = isInstalled,
                                 enabled = !isLlmBusy,
+                                isCompact = isCompact,
                                 onDownload = { onDownloadLlmPreset(preset) }
                             )
                         }
@@ -667,18 +848,14 @@ fun ModelManagerDialog(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            if (isCompact) {
                                 OutlinedTextField(
                                     value = customLlmRepoInput,
                                     onValueChange = { customLlmRepoInput = it },
-                                    placeholder = { Text("автор/репозиторий (например, unsloth/Qwen3.5-2B-GGUF)") },
+                                    placeholder = { Text("автор/репозиторий (напр. unsloth/Qwen3.5-2B-GGUF)") },
                                     singleLine = true,
                                     enabled = !isLlmBusy,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                                 Button(
                                     onClick = {
@@ -686,7 +863,8 @@ fun ModelManagerDialog(
                                             onDownloadCustomLlmRepo(customLlmRepoInput)
                                         }
                                     },
-                                    enabled = !isLlmBusy && customLlmRepoInput.isNotBlank()
+                                    enabled = !isLlmBusy && customLlmRepoInput.isNotBlank(),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(
                                         painter = painterResource(id = R.drawable.ic_ci_download),
@@ -695,6 +873,37 @@ fun ModelManagerDialog(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("Загрузить")
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = customLlmRepoInput,
+                                        onValueChange = { customLlmRepoInput = it },
+                                        placeholder = { Text("автор/репозиторий (например, unsloth/Qwen3.5-2B-GGUF)") },
+                                        singleLine = true,
+                                        enabled = !isLlmBusy,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (customLlmRepoInput.isNotBlank()) {
+                                                onDownloadCustomLlmRepo(customLlmRepoInput)
+                                            }
+                                        },
+                                        enabled = !isLlmBusy && customLlmRepoInput.isNotBlank()
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_ci_download),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Загрузить")
+                                    }
                                 }
                             }
                         }
@@ -838,8 +1047,13 @@ private fun TransferProgressCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        OutlinedButton(onClick = onCancel) {
-                            Text("Отмена")
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onCancel,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("Отмена", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -928,8 +1142,13 @@ private fun LlmTransferProgressCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        OutlinedButton(onClick = onCancel) {
-                            Text("Отмена")
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onCancel,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("Отмена", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -970,8 +1189,13 @@ private fun LlmTransferProgressCard(
                                 )
                             }
                         }
-                        OutlinedButton(onClick = onCancel) {
-                            Text("Отмена")
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onCancel,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("Отмена", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -998,12 +1222,14 @@ private fun LlmTransferProgressCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InstalledModelCard(
     model: InstalledAsrModel,
     isActive: Boolean,
     hasUpdate: Boolean,
     enabled: Boolean,
+    isCompact: Boolean,
     onSelect: () -> Unit,
     onUpdate: () -> Unit,
     onDelete: () -> Unit
@@ -1018,113 +1244,207 @@ private fun InstalledModelCard(
         },
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = model.displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (hasUpdate) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = Color(0xFFE26D4B).copy(alpha = 0.2f)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_ci_warning),
-                                    contentDescription = null,
-                                    tint = Color(0xFFE26D4B),
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Есть обновление",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFE26D4B)
-                                )
-                            }
+        if (isCompact) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = model.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (hasUpdate) {
+                            UpdateAvailableBadge()
                         }
                     }
+                    Text(
+                        text = "${model.architecture.label} • ${model.formattedSize()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${model.architecture.label} • ${model.formattedSize()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (hasUpdate) {
+                        Button(
+                            onClick = onUpdate,
+                            enabled = enabled,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFE26D4B),
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_download),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Обновить", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    if (isActive) {
+                        ActiveModelPill()
+                    } else {
+                        Button(
+                            onClick = onSelect,
+                            enabled = enabled,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text("Выбрать", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    OutlinedButton(
+                        onClick = onDelete,
+                        enabled = enabled,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_trash),
+                            contentDescription = "Удалить",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.width(12.dp))
+        } else {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (hasUpdate) {
-                    Button(
-                        onClick = onUpdate,
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = model.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (hasUpdate) {
+                            UpdateAvailableBadge()
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${model.architecture.label} • ${model.formattedSize()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (hasUpdate) {
+                        Button(
+                            onClick = onUpdate,
+                            enabled = enabled,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFE26D4B),
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_download),
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Обновить", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    if (isActive) {
+                        ActiveModelPill()
+                    } else {
+                        Button(
+                            onClick = onSelect,
+                            enabled = enabled,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text("Выбрать", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onDelete,
                         enabled = enabled,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFE26D4B),
-                            contentColor = Color.White
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier.height(36.dp)
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_ci_download),
+                            painter = painterResource(id = R.drawable.ic_ci_trash),
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("Обновить", style = MaterialTheme.typography.labelMedium)
+                        Text("Удалить", style = MaterialTheme.typography.labelMedium)
                     }
-                }
-
-                if (isActive) {
-                    ActiveModelPill()
-                } else {
-                    Button(
-                        onClick = onSelect,
-                        enabled = enabled,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Text("Выбрать", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onDelete,
-                    enabled = enabled,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.height(36.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_ci_trash),
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Удалить", style = MaterialTheme.typography.labelMedium)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun UpdateAvailableBadge() {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = Color(0xFFE26D4B).copy(alpha = 0.2f)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_ci_warning),
+                contentDescription = null,
+                tint = Color(0xFFE26D4B),
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "Есть обновление",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFE26D4B)
+            )
         }
     }
 }
@@ -1134,74 +1454,137 @@ private fun InstalledLlmModelCard(
     model: InstalledLlmModel,
     isActive: Boolean,
     enabled: Boolean,
+    isCompact: Boolean,
     onSelect: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val subtitle = if (model.supportsVision) {
+        "GGUF + Vision (фото / LaTeX) • ${model.formattedSize()}"
+    } else {
+        "GGUF (только текст) • ${model.formattedSize()}"
+    }
+
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         border = if (isActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = model.displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (model.supportsVision) {
-                        "GGUF + Vision (фото / LaTeX) • ${model.formattedSize()}"
-                    } else {
-                        "GGUF (только текст) • ${model.formattedSize()}"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+        if (isCompact) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (isActive) {
-                    ActiveModelPill()
-                } else {
-                    Button(
-                        onClick = onSelect,
-                        enabled = enabled,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Text("Выбрать", style = MaterialTheme.typography.labelMedium)
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = model.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
-                OutlinedButton(
-                    onClick = onDelete,
-                    enabled = enabled,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.height(36.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_ci_trash),
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
+                    if (isActive) {
+                        ActiveModelPill()
+                    } else {
+                        Button(
+                            onClick = onSelect,
+                            enabled = enabled,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text("Выбрать", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    OutlinedButton(
+                        onClick = onDelete,
+                        enabled = enabled,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_trash),
+                            contentDescription = "Удалить",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = model.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Удалить", style = MaterialTheme.typography.labelMedium)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isActive) {
+                        ActiveModelPill()
+                    } else {
+                        Button(
+                            onClick = onSelect,
+                            enabled = enabled,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text("Выбрать", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onDelete,
+                        enabled = enabled,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_trash),
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Удалить", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }
@@ -1236,31 +1619,46 @@ private fun ActiveModelPill() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PresetModelCard(
     preset: HuggingFacePreset,
     isInstalled: Boolean,
     hasUpdate: Boolean,
     enabled: Boolean,
+    isCompact: Boolean,
     onDownload: () -> Unit
 ) {
+    val actionLabel = when {
+        hasUpdate -> "Обновить"
+        isInstalled -> "Перекачать"
+        else -> "Скачать"
+    }
+    val buttonColors = if (hasUpdate) {
+        ButtonDefaults.buttonColors(
+            containerColor = Color(0xFFE26D4B),
+            contentColor = Color.White
+        )
+    } else {
+        ButtonDefaults.buttonColors()
+    }
+
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
         border = if (preset.recommended) BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)) else null,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+        if (isCompact) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = preset.title,
@@ -1269,142 +1667,228 @@ private fun PresetModelCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (preset.recommended) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = "Рекомендуется",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        RecommendedBadge()
                     }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = preset.description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Репозиторий: ${preset.repoId} • ~${preset.approxSizeMb} МБ",
+                    text = "${preset.repoId} • ~${preset.approxSizeMb} МБ",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                 )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Button(
-                onClick = onDownload,
-                enabled = enabled,
-                colors = if (hasUpdate) {
-                    ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFE26D4B),
-                        contentColor = Color.White
+                Spacer(modifier = Modifier.height(2.dp))
+                Button(
+                    onClick = onDownload,
+                    enabled = enabled,
+                    colors = buttonColors,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_download),
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
                     )
-                } else {
-                    ButtonDefaults.buttonColors()
-                },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.height(36.dp)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = actionLabel, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_ci_download),
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = preset.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (preset.recommended) {
+                            RecommendedBadge()
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = preset.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Репозиторий: ${preset.repoId} • ~${preset.approxSizeMb} МБ",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Button(
+                    onClick = onDownload,
+                    enabled = enabled,
+                    colors = buttonColors,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_download),
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = actionLabel, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LlmPresetCard(
+    preset: LlmHuggingFacePreset,
+    isInstalled: Boolean,
+    enabled: Boolean,
+    isCompact: Boolean,
+    onDownload: () -> Unit
+) {
+    val actionLabel = if (isInstalled) "Перекачать" else "Скачать"
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        border = if (preset.recommended) BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)) else null,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (isCompact) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = preset.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (preset.recommended) {
+                        RecommendedBadge()
+                    }
+                }
                 Text(
-                    text = when {
-                        hasUpdate -> "Обновить"
-                        isInstalled -> "Перекачать"
-                        else -> "Скачать"
-                    },
-                    style = MaterialTheme.typography.labelMedium
+                    text = preset.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    text = "${preset.repoId} • ${preset.approxSizeLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Button(
+                    onClick = onDownload,
+                    enabled = enabled,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_download),
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = actionLabel, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = preset.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (preset.recommended) {
+                            RecommendedBadge()
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = preset.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "${preset.repoId} • ${preset.approxSizeLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Button(
+                    onClick = onDownload,
+                    enabled = enabled,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_download),
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = actionLabel, style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun LlmPresetCard(
-    preset: LlmHuggingFacePreset,
-    isInstalled: Boolean,
-    enabled: Boolean,
-    onDownload: () -> Unit
-) {
+private fun RecommendedBadge() {
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-        border = if (preset.recommended) BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)) else null,
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = preset.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (preset.recommended) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer
-                        ) {
-                            Text(
-                                text = "Рекомендуется",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = preset.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${preset.repoId} • ${preset.approxSizeLabel}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Button(
-                onClick = onDownload,
-                enabled = enabled,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.height(36.dp)
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_ci_download),
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isInstalled) "Перекачать" else "Скачать",
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-        }
+        Text(
+            text = "Рекомендуется",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }

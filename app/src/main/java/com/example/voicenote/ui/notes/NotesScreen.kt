@@ -203,40 +203,6 @@ fun NotesScreen(
         }
     }
 
-    if (showModelManager) {
-        ModelManagerDialog(
-            initialTab = modelManagerInitialTab,
-            installedModels = installedModels,
-            activeModelId = activeModelId,
-            modelsWithUpdates = modelsWithUpdates,
-            isCheckingUpdates = isCheckingModelUpdates,
-            lastUpdateCheckMs = lastModelUpdateCheckMs,
-            keepScreenOnTranscribing = keepScreenOnTranscribing,
-            engineState = engineState,
-            transferState = modelTransferState,
-            installedLlmModels = installedLlmModels,
-            activeLlmModelId = activeLlmModelId,
-            llmTransferState = llmTransferState,
-            onSelectModel = { viewModel.activateModel(it) },
-            onUpdateInstalledModel = { viewModel.updateInstalledModel(it) },
-            onDeleteModel = { viewModel.deleteInstalledModel(it) },
-            onCheckUpdatesNow = { viewModel.checkModelUpdatesNow() },
-            onToggleKeepScreenOn = { viewModel.setKeepScreenOnTranscribing(it) },
-            onDownloadPreset = { viewModel.downloadPresetModel(it) },
-            onDownloadCustomRepo = { viewModel.downloadCustomRepoModel(it) },
-            onCancelTransfer = { viewModel.cancelModelDownload() },
-            onImportZip = { viewModel.importModelFromZip(it) },
-            onImportFiles = { viewModel.importModelFromFiles(it) },
-            onSelectLlmModel = { viewModel.selectLlmModel(it) },
-            onDeleteLlmModel = { viewModel.deleteInstalledLlmModel(it) },
-            onDownloadLlmPreset = { viewModel.downloadLlmPreset(it) },
-            onDownloadCustomLlmRepo = { viewModel.downloadCustomLlmRepo(it) },
-            onImportLlmGgufFiles = { viewModel.importLlmGgufFiles(it) },
-            onCancelLlmTransfer = { viewModel.cancelLlmDownload() },
-            onDismiss = { viewModel.closeModelManager() }
-        )
-    }
-
     Scaffold(
         modifier = modifier.fillMaxSize()
     ) { paddingValues ->
@@ -247,6 +213,41 @@ fun NotesScreen(
         ) {
             val isCompactWindow = maxWidth < 640.dp
             val sidebarWidth: Dp = if (maxWidth >= 900.dp) 350.dp else 305.dp
+
+            if (showModelManager) {
+                ModelManagerDialog(
+                    initialTab = modelManagerInitialTab,
+                    isCompact = isCompactWindow,
+                    installedModels = installedModels,
+                    activeModelId = activeModelId,
+                    modelsWithUpdates = modelsWithUpdates,
+                    isCheckingUpdates = isCheckingModelUpdates,
+                    lastUpdateCheckMs = lastModelUpdateCheckMs,
+                    keepScreenOnTranscribing = keepScreenOnTranscribing,
+                    engineState = engineState,
+                    transferState = modelTransferState,
+                    installedLlmModels = installedLlmModels,
+                    activeLlmModelId = activeLlmModelId,
+                    llmTransferState = llmTransferState,
+                    onSelectModel = { viewModel.activateModel(it) },
+                    onUpdateInstalledModel = { viewModel.updateInstalledModel(it) },
+                    onDeleteModel = { viewModel.deleteInstalledModel(it) },
+                    onCheckUpdatesNow = { viewModel.checkModelUpdatesNow() },
+                    onToggleKeepScreenOn = { viewModel.setKeepScreenOnTranscribing(it) },
+                    onDownloadPreset = { viewModel.downloadPresetModel(it) },
+                    onDownloadCustomRepo = { viewModel.downloadCustomRepoModel(it) },
+                    onCancelTransfer = { viewModel.cancelModelDownload() },
+                    onImportZip = { viewModel.importModelFromZip(it) },
+                    onImportFiles = { viewModel.importModelFromFiles(it) },
+                    onSelectLlmModel = { viewModel.selectLlmModel(it) },
+                    onDeleteLlmModel = { viewModel.deleteInstalledLlmModel(it) },
+                    onDownloadLlmPreset = { viewModel.downloadLlmPreset(it) },
+                    onDownloadCustomLlmRepo = { viewModel.downloadCustomLlmRepo(it) },
+                    onImportLlmGgufFiles = { viewModel.importLlmGgufFiles(it) },
+                    onCancelLlmTransfer = { viewModel.cancelLlmDownload() },
+                    onDismiss = { viewModel.closeModelManager() }
+                )
+            }
 
             BackHandler(enabled = isCompactWindow && selectedNote != null) {
                 viewModel.selectNote(null)
