@@ -448,7 +448,7 @@ fun ModelManagerDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Пока нет установленных моделей речи. Скачайте GigaAM-v4 ниже или импортируйте заранее скачанные файлы с планшета.",
+                                    text = "Пока нет установленных моделей речи. Скачайте GigaAM-v4 ниже или импортируйте заранее скачанные файлы.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(14.dp)
@@ -471,7 +471,7 @@ fun ModelManagerDialog(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                        SectionHeader("Производительность и фон (HarmonyOS)")
+                        SectionHeader("Производительность")
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
@@ -496,7 +496,7 @@ fun ModelManagerDialog(
                                         )
                                         Text(
                                             text = if (ignoringBatteryOpt) {
-                                                "Разрешено: HarmonyOS не ограничивает питание VoiceNote."
+                                                "Разрешено: расход заряда не оптимизируется."
                                             } else {
                                                 "Снижает замедление CPU в фоне и при выключенном экране."
                                             },
@@ -568,7 +568,7 @@ fun ModelManagerDialog(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "Удерживает приложение на быстрых ядрах Kirin (максимальная скорость, если планшет лежит на столе).",
+                                            text = "Удерживает приложение в активном режиме.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -584,7 +584,7 @@ fun ModelManagerDialog(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                        SectionHeader("Офлайн-импорт из памяти планшета")
+                        SectionHeader("Офлайн-импорт с устройства")
                         Text(
                             text = "Если вы скачали модель через браузер или скопировали по USB, выберите ZIP-архив либо сразу комплект файлов (.onnx + tokens.txt).",
                             style = MaterialTheme.typography.bodySmall,
@@ -780,7 +780,7 @@ fun ModelManagerDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Локальная языковая модель (.gguf) пока не установлена. Скачайте один из готовых пресетов ниже или выберите свой файл .gguf с планшета.",
+                                    text = "Локальная языковая модель (.gguf) пока не установлена. Скачайте один из готовых пресетов ниже или загрузите свой файл .gguf.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(14.dp)
@@ -801,7 +801,7 @@ fun ModelManagerDialog(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                        SectionHeader("Офлайн-импорт файлов .gguf с планшета")
+                        SectionHeader("Офлайн-импорт с устройства")
                         Text(
                             text = "Выберите один файл .gguf (только текст) или сразу пару файлов (.gguf + mmproj*.gguf) для анализа фотографий и формул в LaTeX.",
                             style = MaterialTheme.typography.bodySmall,
@@ -819,7 +819,7 @@ fun ModelManagerDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Выбрать .gguf (или .gguf + mmproj)",
+                                text = "Выбрать .gguf / .gguf + mmproj)",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
