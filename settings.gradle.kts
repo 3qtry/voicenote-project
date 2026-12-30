@@ -25,4 +25,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "VoiceNote"
 include(":shared")
+include(":server")
 include(":app")

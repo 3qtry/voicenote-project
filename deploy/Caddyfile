@@ -1,0 +1,7 @@
+{$DOMAIN} {
+    encode zstd gzip
+    reverse_proxy voicenote-server:8080 {
+        # Не буферизуем крупные аудиозагрузки в память прокси
+        flush_interval -1
+    }
+}

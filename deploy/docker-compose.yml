@@ -1,0 +1,45 @@
+services:
+  voicenote-server:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    container_name: voicenote-server
+    restart: unless-stopped
+    ports:
+      - "${BIND_PORT:-8080}:8080"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      DATA_DIR: "/data"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
+      ALLOW_REGISTRATION: "${ALLOW_REGISTRATION:-true}"
+      INVITE_CODE: "${INVITE_CODE:-}"
+      AUDIO_TTL_HOURS: "${AUDIO_TTL_HOURS:-168}"
+      MAX_USER_AUDIO_BUFFER_MB: "${MAX_USER_AUDIO_BUFFER_MB:-300}"
+      MAX_SINGLE_AUDIO_MB: "${MAX_SINGLE_AUDIO_MB:-60}"
+      CLEANUP_INTERVAL_MINUTES: "${CLEANUP_INTERVAL_MINUTES:-30}"
+    volumes:
+      - voicenote_data:/data
+
+  # Опциональный HTTPS-прокси (запуск: docker compose --profile https up -d)
+  caddy:
+    image: caddy:2-alpine
+    container_name: voicenote-caddy
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - voicenote-server
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: "${DOMAIN:?Set DOMAIN in .env for HTTPS profile}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  voicenote_data:
+  caddy_data:
+  caddy_config:

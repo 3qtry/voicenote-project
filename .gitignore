@@ -2,12 +2,16 @@
 .gradle/
 .kotlin/
 /build/
+**/build/
 /captures/
 .externalNativeBuild/
 .cxx/
 
 # Local configuration & signing
 local.properties
+deploy/.env
+/data/
+server/data/
 *.jks
 *.keystore
 
