@@ -8,6 +8,7 @@ import com.example.voicenote.data.NoteRepository
 import com.example.voicenote.llm.LlamaSummaryEngine
 import com.example.voicenote.llm.LlmModelManager
 import com.example.voicenote.service.TranscriptionCoordinator
+import com.example.voicenote.update.AppUpdateManager
 import com.example.voicenote.worker.ModelUpdateWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ class VoiceNoteApp : Application() {
     val llamaSummaryEngine: LlamaSummaryEngine by lazy { LlamaSummaryEngine() }
     val audioImporter: AudioImportConverter by lazy { AudioImportConverter(this) }
     val transcriptionCoordinator: TranscriptionCoordinator by lazy { TranscriptionCoordinator() }
+    val appUpdateManager: AppUpdateManager by lazy { AppUpdateManager(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -41,6 +43,9 @@ class VoiceNoteApp : Application() {
         appScope.launch {
             // Только индексируем установленные .gguf на диске; веса LLM в ОЗУ не загружаются до нажатия «Создать конспект»
             llmModelManager.refreshInstalledModels()
+        }
+        appScope.launch {
+            appUpdateManager.checkForAppUpdateIfDue()
         }
     }
 }

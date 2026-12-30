@@ -2,10 +2,15 @@ package com.example.voicenote.ui.notes
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,7 +76,10 @@ import com.example.voicenote.asr.EngineState
 import com.example.voicenote.data.VoiceNote
 import com.example.voicenote.ui.components.AudioWaveform
 import com.example.voicenote.ui.models.ModelManagerDialog
+import com.example.voicenote.ui.update.AppUpdateDialog
+import com.example.voicenote.update.AppUpdateDownloadState
 import com.example.voicenote.viewmodel.VoiceNoteViewModel
+import java.io.File
 
 @Composable
 fun NotesScreen(
@@ -109,6 +118,13 @@ fun NotesScreen(
     val activeLlmModelName = activeLlmModel?.displayName
     val activeLlmSupportsVision = activeLlmModel?.supportsVision == true
 
+    val availableAppUpdate by viewModel.availableAppUpdate.collectAsState()
+    val dismissedAppUpdateTag by viewModel.dismissedAppUpdateTag.collectAsState()
+    val isCheckingAppUpdate by viewModel.isCheckingAppUpdate.collectAsState()
+    val appUpdateDownloadState by viewModel.appUpdateDownloadState.collectAsState()
+    val forceShowAppUpdateDialog by viewModel.forceShowAppUpdateDialog.collectAsState()
+    var pendingInstallApk by remember { mutableStateOf<File?>(null) }
+
     var isSidebarExpanded by rememberSaveable { mutableStateOf(true) }
     var askedNotificationPermOnce by rememberSaveable { mutableStateOf(false) }
 
@@ -126,7 +142,58 @@ fun NotesScreen(
 
     val selectedNote = notes.find { it.id == selectedNoteId }
     val isEngineReady = engineState is EngineState.Ready
-    val hasModelUpdates = modelsWithUpdates.isNotEmpty()
+    val hasModelUpdates = modelsWithUpdates.isNotEmpty() || availableAppUpdate != null
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val apkToInstall = pendingInstallApk
+        pendingInstallApk = null
+        if (apkToInstall != null && apkToInstall.exists()) {
+            if (context.packageManager.canRequestPackageInstalls()) {
+                launchApkInstaller(context, apkToInstall)
+                viewModel.clearAppUpdateDownloadState()
+            } else {
+                Toast.makeText(
+                    context,
+                    "Разрешите установку из неизвестных источников для VoiceNote, чтобы обновить приложение",
+                    Toast.LENGTH_LONG
+                ).show()
+                viewModel.clearAppUpdateDownloadState()
+            }
+        }
+    }
+
+    LaunchedEffect(appUpdateDownloadState) {
+        val ready = appUpdateDownloadState as? AppUpdateDownloadState.ReadyToInstall ?: return@LaunchedEffect
+        val apkFile = ready.apkFile
+        if (!apkFile.exists()) {
+            viewModel.clearAppUpdateDownloadState()
+            return@LaunchedEffect
+        }
+        if (context.packageManager.canRequestPackageInstalls()) {
+            launchApkInstaller(context, apkFile)
+            viewModel.clearAppUpdateDownloadState()
+        } else {
+            pendingInstallApk = apkFile
+            Toast.makeText(
+                context,
+                "Разрешите установку приложений для VoiceNote, чтобы установить обновление",
+                Toast.LENGTH_LONG
+            ).show()
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            )
+            runCatching {
+                unknownSourcesLauncher.launch(intent)
+            }.onFailure {
+                pendingInstallApk = null
+                viewModel.clearAppUpdateDownloadState()
+                availableAppUpdate?.htmlUrl?.let { openUrlInBrowser(context, it) }
+            }
+        }
+    }
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -221,7 +288,7 @@ fun NotesScreen(
                     installedModels = installedModels,
                     activeModelId = activeModelId,
                     modelsWithUpdates = modelsWithUpdates,
-                    isCheckingUpdates = isCheckingModelUpdates,
+                    isCheckingUpdates = isCheckingModelUpdates || isCheckingAppUpdate,
                     lastUpdateCheckMs = lastModelUpdateCheckMs,
                     keepScreenOnTranscribing = keepScreenOnTranscribing,
                     engineState = engineState,
@@ -229,6 +296,9 @@ fun NotesScreen(
                     installedLlmModels = installedLlmModels,
                     activeLlmModelId = activeLlmModelId,
                     llmTransferState = llmTransferState,
+                    currentAppVersion = viewModel.currentAppVersion,
+                    availableAppUpdate = availableAppUpdate,
+                    onOpenAppUpdate = { viewModel.openAppUpdateDialog() },
                     onSelectModel = { viewModel.activateModel(it) },
                     onUpdateInstalledModel = { viewModel.updateInstalledModel(it) },
                     onDeleteModel = { viewModel.deleteInstalledModel(it) },
@@ -246,6 +316,35 @@ fun NotesScreen(
                     onImportLlmGgufFiles = { viewModel.importLlmGgufFiles(it) },
                     onCancelLlmTransfer = { viewModel.cancelLlmDownload() },
                     onDismiss = { viewModel.closeModelManager() }
+                )
+            }
+
+            val updateRelease = availableAppUpdate
+            if (updateRelease != null &&
+                !showModelManager &&
+                (forceShowAppUpdateDialog || (!isRecording && dismissedAppUpdateTag != updateRelease.tagName))
+            ) {
+                AppUpdateDialog(
+                    release = updateRelease,
+                    currentVersion = viewModel.currentAppVersion,
+                    downloadState = appUpdateDownloadState,
+                    isCompact = isCompactWindow,
+                    onUpdateClick = {
+                        if (!updateRelease.apkDownloadUrl.isNullOrBlank()) {
+                            viewModel.startAppUpdateDownload()
+                        } else {
+                            openUrlInBrowser(context, updateRelease.htmlUrl)
+                        }
+                    },
+                    onOpenInBrowser = {
+                        openUrlInBrowser(context, updateRelease.htmlUrl)
+                    },
+                    onCancelDownload = {
+                        viewModel.cancelAppUpdateDownload()
+                    },
+                    onDismiss = {
+                        viewModel.dismissAppUpdateDialog()
+                    }
                 )
             }
 
@@ -871,5 +970,42 @@ private fun ModelStatusChip(
                 }
             }
         }
+    }
+}
+
+private fun launchApkInstaller(context: Context, apkFile: File) {
+    runCatching {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(installIntent)
+    }.onFailure { err ->
+        Toast.makeText(
+            context,
+            "Не удалось открыть установщик: ${err.localizedMessage ?: "ошибка"}",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+}
+
+private fun openUrlInBrowser(context: Context, url: String) {
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }.onFailure { err ->
+        Toast.makeText(
+            context,
+            "Не удалось открыть ссылку: ${err.localizedMessage ?: "нет браузера"}",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 }

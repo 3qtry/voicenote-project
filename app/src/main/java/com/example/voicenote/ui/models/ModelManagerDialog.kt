@@ -65,6 +65,8 @@ import com.example.voicenote.llm.InstalledLlmModel
 import com.example.voicenote.llm.LlmHuggingFacePreset
 import com.example.voicenote.llm.LlmModelPresets
 import com.example.voicenote.llm.LlmTransferState
+import com.example.voicenote.update.AppReleaseInfo
+import com.example.voicenote.update.AppUpdateManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,6 +88,9 @@ fun ModelManagerDialog(
     installedLlmModels: List<InstalledLlmModel>,
     activeLlmModelId: String?,
     llmTransferState: LlmTransferState,
+    currentAppVersion: String = "",
+    availableAppUpdate: AppReleaseInfo? = null,
+    onOpenAppUpdate: () -> Unit = {},
     onSelectModel: (String) -> Unit,
     onUpdateInstalledModel: (InstalledAsrModel) -> Unit,
     onDeleteModel: (String) -> Unit,
@@ -211,19 +216,17 @@ fun ModelManagerDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                if (selectedTab == 0) {
-                                    OutlinedButton(
-                                        onClick = onCheckUpdatesNow,
-                                        enabled = !isAsrBusy && !isCheckingUpdates && installedModels.isNotEmpty(),
-                                        contentPadding = PaddingValues(0.dp),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_ci_reload),
-                                            contentDescription = "Проверить обновления",
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
+                                OutlinedButton(
+                                    onClick = onCheckUpdatesNow,
+                                    enabled = !isAnyBusy && !isCheckingUpdates,
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_reload),
+                                        contentDescription = "Проверить обновления",
+                                        modifier = Modifier.size(15.dp)
+                                    )
                                 }
                                 IconButton(
                                     onClick = onDismiss,
@@ -271,24 +274,22 @@ fun ModelManagerDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (selectedTab == 0) {
-                                OutlinedButton(
-                                    onClick = onCheckUpdatesNow,
-                                    enabled = !isAsrBusy && !isCheckingUpdates && installedModels.isNotEmpty(),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    modifier = Modifier.height(34.dp)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_ci_reload),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (isCheckingUpdates) "Проверка..." else "Проверить",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
+                            OutlinedButton(
+                                onClick = onCheckUpdatesNow,
+                                enabled = !isAnyBusy && !isCheckingUpdates,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_ci_reload),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isCheckingUpdates) "Проверка..." else "Проверить",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
                             }
 
                             TextButton(
@@ -308,6 +309,17 @@ fun ModelManagerDialog(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
+
+                if (availableAppUpdate != null) {
+                    AppUpdateAvailableBanner(
+                        release = availableAppUpdate,
+                        currentVersion = currentAppVersion,
+                        isCompact = isCompact,
+                        enabled = !isAnyBusy,
+                        onUpdateClick = onOpenAppUpdate
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
 
                 // Переключатель вкладок: Речь (ASR) и Конспект (LLM)
                 Row(
@@ -908,6 +920,138 @@ fun ModelManagerDialog(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateAvailableBanner(
+    release: AppReleaseInfo,
+    currentVersion: String,
+    isCompact: Boolean,
+    enabled: Boolean,
+    onUpdateClick: () -> Unit
+) {
+    val accent = Color(0xFFE26D4B)
+    val versionSummary = buildString {
+        if (currentVersion.isNotBlank()) {
+            append("v${AppUpdateManager.normalizeVersion(currentVersion)} → ")
+        }
+        append("v${release.versionName}")
+        release.formattedSize()?.let { append(" • $it") }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (isCompact) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_warning),
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Доступно обновление VoiceNote",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = versionSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent
+                        )
+                    }
+                }
+                Button(
+                    onClick = onUpdateClick,
+                    enabled = enabled,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_download),
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Обновить", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_warning),
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Доступно обновление приложения VoiceNote",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "$versionSummary • Релиз на GitHub",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Button(
+                    onClick = onUpdateClick,
+                    enabled = enabled,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_download),
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Обновить", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

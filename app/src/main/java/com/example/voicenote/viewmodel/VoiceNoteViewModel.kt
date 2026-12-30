@@ -30,6 +30,9 @@ import com.example.voicenote.llm.LlmTransferState
 import com.example.voicenote.llm.SummaryStyle
 import com.example.voicenote.service.RecordingService
 import com.example.voicenote.service.TranscriptionWorkItem
+import com.example.voicenote.update.AppReleaseInfo
+import com.example.voicenote.update.AppUpdateCheckOutcome
+import com.example.voicenote.update.AppUpdateDownloadState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -58,6 +61,7 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
     private val llmModelManager = voiceApp.llmModelManager
     private val audioImporter = voiceApp.audioImporter
     private val transcriptionCoordinator = voiceApp.transcriptionCoordinator
+    private val appUpdateManager = voiceApp.appUpdateManager
     private val audioPlayer = NoteAudioPlayer(viewModelScope)
 
     private val _searchQuery = MutableStateFlow("")
@@ -108,6 +112,14 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
     val activeLlmModelId: StateFlow<String?> = llmModelManager.activeModelId
     val llmTransferState: StateFlow<LlmTransferState> = llmModelManager.transferState
 
+    val currentAppVersion: String = appUpdateManager.currentVersionName
+    val availableAppUpdate: StateFlow<AppReleaseInfo?> = appUpdateManager.availableUpdate
+    val dismissedAppUpdateTag: StateFlow<String?> = appUpdateManager.dismissedTag
+    val isCheckingAppUpdate: StateFlow<Boolean> = appUpdateManager.isCheckingUpdate
+    val appUpdateDownloadState: StateFlow<AppUpdateDownloadState> = appUpdateManager.downloadState
+    private val _forceShowAppUpdateDialog = MutableStateFlow(false)
+    val forceShowAppUpdateDialog: StateFlow<Boolean> = _forceShowAppUpdateDialog.asStateFlow()
+
     val playbackState: StateFlow<AudioPlaybackState> = audioPlayer.state
 
     private val appPrefs = application.getSharedPreferences("asr_model_prefs", Context.MODE_PRIVATE)
@@ -118,6 +130,7 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var modelDownloadJob: Job? = null
     private var llmDownloadJob: Job? = null
+    private var appUpdateDownloadJob: Job? = null
     private var liveStreamingJob: Job? = null
     private var activeLiveSession: SherpaAsrEngine.LiveVadSession? = null
     private var titleAutosaveJob: Job? = null
@@ -362,8 +375,59 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun checkModelUpdatesNow() {
         viewModelScope.launch {
-            modelManager.checkForModelUpdates()
+            val hadModels = installedModels.value.isNotEmpty()
+            if (hadModels) {
+                modelManager.checkForModelUpdates()
+            }
+            val appOutcome = appUpdateManager.checkForAppUpdate()
+            when (appOutcome) {
+                AppUpdateCheckOutcome.UPDATE_AVAILABLE -> {
+                    _showModelManager.value = false
+                    appUpdateManager.clearDownloadState()
+                    _forceShowAppUpdateDialog.value = true
+                }
+                AppUpdateCheckOutcome.UP_TO_DATE -> {
+                    if (!hadModels) {
+                        _localUiMessages.tryEmit("Установлена последняя версия VoiceNote (v$currentAppVersion)")
+                    }
+                }
+                AppUpdateCheckOutcome.FAILED -> {
+                    _localUiMessages.tryEmit("Не удалось проверить обновления на GitHub")
+                }
+            }
         }
+    }
+
+    fun openAppUpdateDialog() {
+        if (availableAppUpdate.value == null) return
+        _showModelManager.value = false
+        appUpdateManager.clearDownloadState()
+        _forceShowAppUpdateDialog.value = true
+    }
+
+    fun dismissAppUpdateDialog() {
+        if (appUpdateDownloadState.value is AppUpdateDownloadState.Downloading) return
+        _forceShowAppUpdateDialog.value = false
+        appUpdateManager.clearDownloadState()
+        appUpdateManager.dismissUpdateDialogForCurrentRelease()
+    }
+
+    fun startAppUpdateDownload() {
+        val release = availableAppUpdate.value ?: return
+        if (appUpdateDownloadJob?.isActive == true) return
+        appUpdateDownloadJob = viewModelScope.launch {
+            appUpdateManager.downloadUpdateApk(release)
+        }
+    }
+
+    fun cancelAppUpdateDownload() {
+        appUpdateDownloadJob?.cancel()
+        appUpdateDownloadJob = null
+        appUpdateManager.clearDownloadState()
+    }
+
+    fun clearAppUpdateDownloadState() {
+        appUpdateManager.clearDownloadState()
     }
 
     fun setKeepScreenOnTranscribing(enabled: Boolean) {

@@ -19,6 +19,7 @@ class ModelUpdateWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? VoiceNoteApp ?: return Result.success()
         app.modelManager.checkForModelUpdates()
+        app.appUpdateManager.checkForAppUpdate()
         return Result.success()
     }
 
