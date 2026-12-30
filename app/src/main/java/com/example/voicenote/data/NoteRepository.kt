@@ -20,6 +20,12 @@ class NoteRepository(context: Context) {
     private val dao = VoiceNoteDatabase.getInstance(appContext).voiceNoteDao()
     private val legacyPrefs = appContext.getSharedPreferences("voice_notes_prefs", Context.MODE_PRIVATE)
 
+    @Volatile
+    var activeOwnerUserIdProvider: () -> String? = { null }
+
+    @Volatile
+    var onSyncableChangeListener: (() -> Unit)? = null
+
     fun observeNotes(searchQuery: String): Flow<List<VoiceNote>> {
         val trimmed = searchQuery.trim()
         return if (trimmed.isEmpty()) {
@@ -51,7 +57,10 @@ class NoteRepository(context: Context) {
                         text = text,
                         status = NoteStatus.READY.name,
                         createdAt = createdAt,
-                        updatedAt = updatedAt
+                        updatedAt = updatedAt,
+                        titleUpdatedAt = updatedAt,
+                        textUpdatedAt = updatedAt,
+                        summaryUpdatedAt = 0L
                     )
                 }
                 if (migrated.isNotEmpty()) {
@@ -68,24 +77,140 @@ class NoteRepository(context: Context) {
         dao.getNoteById(id)
     }
 
+    /**
+     * Локальное создание или обновление заметки.
+     * Автоматически поддерживает раздельные временные метки полей (`titleUpdatedAt`,
+     * `textUpdatedAt`, `summaryUpdatedAt`), флаг `isDirty` и привязку `ownerUserId`.
+     */
     suspend fun upsertNote(note: VoiceNote) = withContext(Dispatchers.IO) {
+        val existing = dao.getNoteById(note.id)
+        val now = System.currentTimeMillis()
+        val effectiveOwner = note.ownerUserId ?: existing?.ownerUserId ?: activeOwnerUserIdProvider()
+
+        val prepared = if (existing == null) {
+            note.copy(
+                ownerUserId = effectiveOwner,
+                isDirty = true,
+                titleUpdatedAt = if (note.titleUpdatedAt > 0L) note.titleUpdatedAt else now,
+                textUpdatedAt = if (note.textUpdatedAt > 0L) note.textUpdatedAt else now,
+                summaryUpdatedAt = when {
+                    note.summaryUpdatedAt > 0L -> note.summaryUpdatedAt
+                    note.summary.isNotEmpty() -> now
+                    else -> 0L
+                }
+            )
+        } else {
+            val titleChanged = existing.title != note.title
+            val textChanged = existing.text != note.text || existing.modelUsed != note.modelUsed
+            val summaryChanged = existing.summary != note.summary || existing.summaryModelUsed != note.summaryModelUsed
+            val audioFileChanged = existing.audioPath != note.audioPath
+            val contentChanged = titleChanged || textChanged || summaryChanged ||
+                existing.durationMs != note.durationMs || existing.deletedAt != note.deletedAt
+
+            note.copy(
+                ownerUserId = effectiveOwner,
+                serverRevision = maxOf(existing.serverRevision, note.serverRevision),
+                isDirty = existing.isDirty || contentChanged || note.isSyncEligibleStatus() && !existing.isSyncEligibleStatus(),
+                titleUpdatedAt = if (titleChanged) now else existing.titleUpdatedAt,
+                textUpdatedAt = if (textChanged) now else existing.textUpdatedAt,
+                summaryUpdatedAt = if (summaryChanged) now else existing.summaryUpdatedAt,
+                remoteAudioProvider = note.remoteAudioProvider ?: existing.remoteAudioProvider,
+                remoteAudioKey = note.remoteAudioKey ?: existing.remoteAudioKey,
+                remoteAudioExpiresAt = note.remoteAudioExpiresAt ?: existing.remoteAudioExpiresAt,
+                remoteAudioSizeBytes = note.remoteAudioSizeBytes ?: existing.remoteAudioSizeBytes,
+                remoteAudioSha256 = note.remoteAudioSha256 ?: existing.remoteAudioSha256,
+                localAudioSha256 = if (audioFileChanged) null else (note.localAudioSha256 ?: existing.localAudioSha256)
+            )
+        }
+
+        dao.upsertNote(prepared)
+        if (prepared.isSyncEligibleStatus() && prepared.isDirty && effectiveOwner != null) {
+            onSyncableChangeListener?.invoke()
+        }
+    }
+
+    /**
+     * Записывает уже слитую с сервером заметку напрямую без повторного сброса временных меток.
+     */
+    suspend fun upsertSyncedNoteDirectly(note: VoiceNote) = withContext(Dispatchers.IO) {
         dao.upsertNote(note)
+    }
+
+    suspend fun getDirtyNotesForUser(userId: String): List<VoiceNote> = withContext(Dispatchers.IO) {
+        dao.getDirtyNotesForUser(userId)
+    }
+
+    suspend fun claimUnownedNotes(userId: String) = withContext(Dispatchers.IO) {
+        dao.claimUnownedNotes(userId)
+    }
+
+    suspend fun purgeSyncedTombstones(userId: String) = withContext(Dispatchers.IO) {
+        dao.purgeSyncedTombstones(userId)
+    }
+
+    suspend fun detachNotesFromUser(userId: String) = withContext(Dispatchers.IO) {
+        dao.purgeAllTombstonesForUser(userId)
+        dao.detachNotesFromUser(userId)
+    }
+
+    suspend fun clearAllLocalDataForUser(userId: String) = withContext(Dispatchers.IO) {
+        val userNotes = dao.getAllNotesForUser(userId)
+        userNotes.forEach { deleteLocalMediaFiles(it) }
+        dao.deleteAllNotesForUser(userId)
+    }
+
+    suspend fun updateRemoteAudioMetadata(
+        noteId: String,
+        provider: String?,
+        storageKey: String?,
+        expiresAt: Long?,
+        sizeBytes: Long?,
+        sha256: String?,
+        noteRevision: Long
+    ) = withContext(Dispatchers.IO) {
+        dao.updateRemoteAudioMetadata(
+            id = noteId,
+            provider = provider,
+            storageKey = storageKey,
+            expiresAt = expiresAt,
+            sizeBytes = sizeBytes,
+            sha256 = sha256,
+            noteRevision = noteRevision
+        )
+    }
+
+    suspend fun updateLocalAudioFile(
+        noteId: String,
+        audioPath: String,
+        durationMs: Long,
+        localSha256: String?
+    ) = withContext(Dispatchers.IO) {
+        dao.updateLocalAudioFile(
+            id = noteId,
+            audioPath = audioPath,
+            durationMs = durationMs,
+            localSha256 = localSha256
+        )
     }
 
     suspend fun updateTitle(id: String, title: String) = withContext(Dispatchers.IO) {
         dao.updateTitle(id, title, System.currentTimeMillis())
+        notifySyncIfEligible(id)
     }
 
     suspend fun updateText(id: String, text: String) = withContext(Dispatchers.IO) {
         dao.updateText(id, text, System.currentTimeMillis())
+        notifySyncIfEligible(id)
     }
 
     suspend fun updateSummary(id: String, summary: String, summaryModelUsed: String?) = withContext(Dispatchers.IO) {
         dao.updateSummary(id, summary, summaryModelUsed, System.currentTimeMillis())
+        notifySyncIfEligible(id)
     }
 
     suspend fun updateSummaryText(id: String, summary: String) = withContext(Dispatchers.IO) {
         dao.updateSummaryText(id, summary, System.currentTimeMillis())
+        notifySyncIfEligible(id)
     }
 
     suspend fun addPhotosToNote(noteId: String, uris: List<Uri>): List<String> = withContext(Dispatchers.IO) {
@@ -153,8 +278,22 @@ class NoteRepository(context: Context) {
     }
 
     suspend fun deleteNote(id: String) = withContext(Dispatchers.IO) {
-        val existing = dao.getNoteById(id)
-        existing?.audioPath?.let { path ->
+        val existing = dao.getNoteById(id) ?: return@withContext
+        deleteLocalMediaFiles(existing)
+
+        val ownerId = existing.ownerUserId ?: activeOwnerUserIdProvider()
+        if (ownerId != null && existing.serverRevision > 0L) {
+            // Soft-delete (tombstone), чтобы удаление дошло до сервера и других устройств
+            dao.markDeleted(id, System.currentTimeMillis())
+            onSyncableChangeListener?.invoke()
+        } else {
+            // Заметка никогда не синхронизировалась с сервером — удаляем сразу
+            dao.deleteById(id)
+        }
+    }
+
+    fun deleteLocalMediaFiles(note: VoiceNote) {
+        note.audioPath?.let { path ->
             runCatching {
                 val file = File(path)
                 if (file.exists() && file.canonicalPath.startsWith(appContext.filesDir.canonicalPath)) {
@@ -163,11 +302,18 @@ class NoteRepository(context: Context) {
             }
         }
         runCatching {
-            val photosDir = File(File(appContext.filesDir, "photos"), id)
+            val photosDir = File(File(appContext.filesDir, "photos"), note.id)
             if (photosDir.exists() && photosDir.canonicalPath.startsWith(appContext.filesDir.canonicalPath)) {
                 photosDir.deleteRecursively()
             }
         }
-        dao.deleteById(id)
+    }
+
+    private suspend fun notifySyncIfEligible(noteId: String) {
+        if (activeOwnerUserIdProvider() == null) return
+        val note = dao.getNoteById(noteId) ?: return
+        if (note.isSyncEligibleStatus()) {
+            onSyncableChangeListener?.invoke()
+        }
     }
 }

@@ -30,6 +30,9 @@ import com.example.voicenote.llm.LlmTransferState
 import com.example.voicenote.llm.SummaryStyle
 import com.example.voicenote.service.RecordingService
 import com.example.voicenote.service.TranscriptionWorkItem
+import com.example.voicenote.sync.AccountSessionState
+import com.example.voicenote.sync.SyncSettings
+import com.example.voicenote.sync.SyncState
 import com.example.voicenote.update.AppReleaseInfo
 import com.example.voicenote.update.AppUpdateCheckOutcome
 import com.example.voicenote.update.AppUpdateDownloadState
@@ -62,6 +65,8 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
     private val audioImporter = voiceApp.audioImporter
     private val transcriptionCoordinator = voiceApp.transcriptionCoordinator
     private val appUpdateManager = voiceApp.appUpdateManager
+    private val accountStorage = voiceApp.accountStorage
+    private val syncRepository = voiceApp.syncRepository
     private val audioPlayer = NoteAudioPlayer(viewModelScope)
 
     private val _searchQuery = MutableStateFlow("")
@@ -121,6 +126,10 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
     val forceShowAppUpdateDialog: StateFlow<Boolean> = _forceShowAppUpdateDialog.asStateFlow()
 
     val playbackState: StateFlow<AudioPlaybackState> = audioPlayer.state
+
+    val accountSession: StateFlow<AccountSessionState> = syncRepository.sessionState
+    val syncSettings: StateFlow<SyncSettings> = syncRepository.syncSettings
+    val syncState: StateFlow<SyncState> = syncRepository.syncState
 
     private val appPrefs = application.getSharedPreferences("asr_model_prefs", Context.MODE_PRIVATE)
     private val _keepScreenOnTranscribing = MutableStateFlow(
@@ -583,13 +592,27 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
         transcriptionCoordinator.requestCancelAll()
     }
 
+    fun setAutoTranscribeAfterRecording(enabled: Boolean) {
+        accountStorage.setAutoTranscribeAfterRecording(enabled)
+    }
+
+    fun setAutoUploadUntranscribedAudio(enabled: Boolean) {
+        accountStorage.setAutoUploadUntranscribedAudio(enabled)
+    }
+
+    fun setAudioSyncWifiOnly(enabled: Boolean) {
+        accountStorage.setAudioSyncWifiOnly(enabled)
+    }
+
     /**
-     * Потоковая запись с микрофона в WAV на диск + живая расшифровка фраз прямо во время речи.
+     * Потоковая запись с микрофона в WAV на диск + опциональная живая расшифровка.
+     * Если отключена авто-расшифровка, запись работает даже без установленной ASR-модели.
      */
     fun startRecording() {
         if (_isRecording.value || isTranscribing.value) return
+        val autoTranscribe = accountStorage.currentSettings().autoTranscribeAfterRecording
         val readyEngine = engineState.value as? EngineState.Ready
-        if (readyEngine == null) {
+        if (autoTranscribe && readyEngine == null) {
             openModelManager()
             return
         }
@@ -604,9 +627,13 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
 
         val note = VoiceNote(
             title = "Запись идёт...",
-            text = "Говорите: готовые предложения с таймкодами будут появляться здесь прямо по ходу записи...",
+            text = if (autoTranscribe) {
+                "Говорите: готовые предложения с таймкодами будут появляться здесь прямо по ходу записи..."
+            } else {
+                "Идёт запись аудио без автоматической расшифровки..."
+            },
             status = NoteStatus.RECORDING.name,
-            modelUsed = readyEngine.model.displayName
+            modelUsed = if (autoTranscribe) readyEngine?.model?.displayName else null
         )
         val outWavFile = audioImporter.createTargetWavFile(note.id)
         val noteWithPath = note.copy(audioPath = outWavFile.absolutePath)
@@ -623,21 +650,26 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
             bindRecordingService()
         }
 
-        val session = asrEngine.createLiveSession(includeTimestamps = true)
-        activeLiveSession = session
-        val targetId = noteWithPath.id
-
         liveStreamingJob?.cancel()
-        liveStreamingJob = viewModelScope.launch {
-            _boundService
-                .filterNotNull()
-                .flatMapLatest { svc -> svc.pcmChunkFlow }
-                .collect { chunk ->
-                    val partialTranscript = session.acceptPcmChunk(chunk)
-                    if (!partialTranscript.isNullOrBlank()) {
-                        noteRepository.updateText(targetId, partialTranscript)
+        if (autoTranscribe) {
+            val session = asrEngine.createLiveSession(includeTimestamps = true)
+            activeLiveSession = session
+            val targetId = noteWithPath.id
+
+            liveStreamingJob = viewModelScope.launch {
+                _boundService
+                    .filterNotNull()
+                    .flatMapLatest { svc -> svc.pcmChunkFlow }
+                    .collect { chunk ->
+                        val partialTranscript = session.acceptPcmChunk(chunk)
+                        if (!partialTranscript.isNullOrBlank()) {
+                            noteRepository.updateText(targetId, partialTranscript)
+                        }
                     }
-                }
+            }
+        } else {
+            activeLiveSession = null
+            liveStreamingJob = null
         }
 
         val intent = Intent(context, RecordingService::class.java).apply {
@@ -686,6 +718,29 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         _durationText.value = "00:00"
+
+        if (liveSession == null && !accountStorage.currentSettings().autoTranscribeAfterRecording) {
+            // Запись без авто-расшифровки: сохраняем готовое аудио и не нагружаем CPU
+            if (targetNoteId != null) {
+                viewModelScope.launch {
+                    val existing = noteRepository.getNoteById(targetNoteId) ?: return@launch
+                    val keepUserTitle = existing.title.isNotBlank() && existing.title != "Запись идёт..."
+                    val finalTitle = if (keepUserTitle) existing.title else "Аудиозапись ${existing.formattedDate()}"
+                    noteRepository.upsertNote(
+                        existing.copy(
+                            title = finalTitle,
+                            text = "",
+                            audioPath = wavFile?.takeIf { it.exists() }?.absolutePath ?: existing.audioPath,
+                            durationMs = if (wavDurationMs > 0L) wavDurationMs else existing.durationMs,
+                            modelUsed = null,
+                            status = NoteStatus.READY.name,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            return
+        }
 
         // Финализацию расшифровки передаём в Foreground-сервис TranscriptionService
         transcriptionCoordinator.enqueueAndStartService(

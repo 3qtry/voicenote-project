@@ -29,7 +29,22 @@ data class VoiceNote(
     val summaryModelUsed: String? = null,
     val photoPaths: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    // Метаданные синхронизации (v4)
+    val ownerUserId: String? = null,
+    val deletedAt: Long? = null,
+    val serverRevision: Long = 0L,
+    val isDirty: Boolean = true,
+    val titleUpdatedAt: Long = updatedAt,
+    val textUpdatedAt: Long = updatedAt,
+    val summaryUpdatedAt: Long = if (summary.isNotEmpty()) updatedAt else 0L,
+    // Метаданные транзитного аудио и задел под BYOS (v4)
+    val remoteAudioProvider: String? = null,
+    val remoteAudioKey: String? = null,
+    val remoteAudioExpiresAt: Long? = null,
+    val remoteAudioSizeBytes: Long? = null,
+    val remoteAudioSha256: String? = null,
+    val localAudioSha256: String? = null
 ) {
     fun photoPathList(): List<String> {
         if (photoPaths.isBlank()) return emptyList()
@@ -38,8 +53,21 @@ data class VoiceNote(
             .filter { it.isNotEmpty() }
             .toList()
     }
+
     fun noteStatus(): NoteStatus {
         return runCatching { NoteStatus.valueOf(status) }.getOrDefault(NoteStatus.READY)
+    }
+
+    fun isSyncEligibleStatus(): Boolean {
+        return when (noteStatus()) {
+            NoteStatus.READY, NoteStatus.ERROR -> true
+            NoteStatus.RECORDING, NoteStatus.TRANSCRIBING, NoteStatus.SUMMARIZING -> false
+        }
+    }
+
+    fun hasActiveRemoteAudio(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val expires = remoteAudioExpiresAt ?: return false
+        return !remoteAudioKey.isNullOrBlank() && expires > nowMs
     }
 
     fun formattedDate(): String {

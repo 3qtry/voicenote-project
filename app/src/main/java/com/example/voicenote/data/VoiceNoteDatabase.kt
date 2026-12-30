@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [VoiceNote::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class VoiceNoteDatabase : RoomDatabase() {
@@ -33,6 +33,28 @@ abstract class VoiceNoteDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN ownerUserId TEXT")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN deletedAt INTEGER")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN serverRevision INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN isDirty INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN titleUpdatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN textUpdatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN summaryUpdatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN remoteAudioProvider TEXT")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN remoteAudioKey TEXT")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN remoteAudioExpiresAt INTEGER")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN remoteAudioSizeBytes INTEGER")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN remoteAudioSha256 TEXT")
+                db.execSQL("ALTER TABLE voice_notes ADD COLUMN localAudioSha256 TEXT")
+
+                // Инициализируем раздельные временные метки полей из существующего updatedAt
+                db.execSQL("UPDATE voice_notes SET titleUpdatedAt = updatedAt, textUpdatedAt = updatedAt")
+                db.execSQL("UPDATE voice_notes SET summaryUpdatedAt = CASE WHEN summary != '' THEN updatedAt ELSE 0 END")
+            }
+        }
+
         fun getInstance(context: Context): VoiceNoteDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -40,7 +62,7 @@ abstract class VoiceNoteDatabase : RoomDatabase() {
                     VoiceNoteDatabase::class.java,
                     "voice_notes.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

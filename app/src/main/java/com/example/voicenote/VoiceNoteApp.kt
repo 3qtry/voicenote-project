@@ -8,8 +8,13 @@ import com.example.voicenote.data.NoteRepository
 import com.example.voicenote.llm.LlamaSummaryEngine
 import com.example.voicenote.llm.LlmModelManager
 import com.example.voicenote.service.TranscriptionCoordinator
+import com.example.voicenote.sync.AndroidAccountStorage
+import com.example.voicenote.sync.RoomSyncNoteStore
+import com.example.voicenote.sync.SyncApiClient
+import com.example.voicenote.sync.SyncRepository
 import com.example.voicenote.update.AppUpdateManager
 import com.example.voicenote.worker.ModelUpdateWorker
+import com.example.voicenote.worker.SyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,12 +33,35 @@ class VoiceNoteApp : Application() {
     val transcriptionCoordinator: TranscriptionCoordinator by lazy { TranscriptionCoordinator() }
     val appUpdateManager: AppUpdateManager by lazy { AppUpdateManager(this) }
 
+    val accountStorage: AndroidAccountStorage by lazy { AndroidAccountStorage(this) }
+    val syncApiClient: SyncApiClient by lazy { SyncApiClient() }
+    val syncRepository: SyncRepository by lazy {
+        SyncRepository(
+            accountStore = accountStorage,
+            noteStore = RoomSyncNoteStore(noteRepository),
+            apiClient = syncApiClient,
+            onLoginSucceeded = { SyncWorker.schedulePeriodicSync(this) },
+            onLogoutCompleted = { SyncWorker.cancelAllSyncWork(this) }
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         ModelUpdateWorker.schedulePeriodicCheck(this)
 
+        noteRepository.activeOwnerUserIdProvider = { accountStorage.currentSession().userId }
+        noteRepository.onSyncableChangeListener = {
+            if (accountStorage.currentSession().isLoggedIn) {
+                SyncWorker.enqueueImmediateSync(this)
+            }
+        }
+
         appScope.launch {
             noteRepository.migrateLegacyNotesIfNeeded()
+            if (accountStorage.currentSession().isLoggedIn) {
+                SyncWorker.schedulePeriodicSync(this@VoiceNoteApp)
+                syncRepository.syncNow()
+            }
         }
         appScope.launch {
             val activeModel = modelManager.refreshInstalledModels()
