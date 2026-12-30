@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.voicenote.shared.AuthValidationTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-30T16:54:36.086Z" hostname="ARTIST" time="0.025">
+  <properties/>
+  <testcase name="validUsernamesPassAndNormalize" classname="com.example.voicenote.shared.AuthValidationTest" time="0.008"/>
+  <testcase name="sha256AndNoteIdValidation" classname="com.example.voicenote.shared.AuthValidationTest" time="0.001"/>
+  <testcase name="passwordValidationChecksLengthAndBlank" classname="com.example.voicenote.shared.AuthValidationTest" time="0.0"/>
+  <testcase name="invalidUsernamesReturnExpectedErrorCodes" classname="com.example.voicenote.shared.AuthValidationTest" time="0.0"/>
+  <testcase name="serverUrlValidationNormalizesTrailingSlashAndRejectsInvalid" classname="com.example.voicenote.shared.AuthValidationTest" time="0.012"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

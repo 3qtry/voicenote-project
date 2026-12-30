@@ -60,6 +60,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":shared"))
+    implementation(libs.kotlinx.serialization.json)
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation(libs.llama.android)
     implementation(platform(libs.androidx.compose.bom))
