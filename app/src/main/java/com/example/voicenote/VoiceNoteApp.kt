@@ -3,16 +3,21 @@ package com.example.voicenote
 import android.app.Application
 import com.example.voicenote.asr.ModelManager
 import com.example.voicenote.asr.SherpaAsrEngine
+import com.example.voicenote.audio.AndroidAudioSyncEncoder
 import com.example.voicenote.audio.AudioImportConverter
 import com.example.voicenote.data.NoteRepository
 import com.example.voicenote.llm.LlamaSummaryEngine
 import com.example.voicenote.llm.LlmModelManager
 import com.example.voicenote.service.TranscriptionCoordinator
 import com.example.voicenote.sync.AndroidAccountStorage
+import com.example.voicenote.sync.AndroidSyncAudioDecoder
 import com.example.voicenote.sync.RoomSyncNoteStore
+import com.example.voicenote.sync.RoomTransitAudioNoteStore
 import com.example.voicenote.sync.SyncApiClient
 import com.example.voicenote.sync.SyncRepository
+import com.example.voicenote.sync.TransitAudioManager
 import com.example.voicenote.update.AppUpdateManager
+import com.example.voicenote.worker.AudioUploadWorker
 import com.example.voicenote.worker.ModelUpdateWorker
 import com.example.voicenote.worker.SyncWorker
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +46,21 @@ class VoiceNoteApp : Application() {
             noteStore = RoomSyncNoteStore(noteRepository),
             apiClient = syncApiClient,
             onLoginSucceeded = { SyncWorker.schedulePeriodicSync(this) },
-            onLogoutCompleted = { SyncWorker.cancelAllSyncWork(this) }
+            onLogoutCompleted = {
+                SyncWorker.cancelAllSyncWork(this)
+                AudioUploadWorker.cancelAll(this)
+            }
+        )
+    }
+
+    val transitAudioManager: TransitAudioManager by lazy {
+        TransitAudioManager(
+            syncRepository = syncRepository,
+            apiClient = syncApiClient,
+            noteStore = RoomTransitAudioNoteStore(noteRepository),
+            audioEncoder = AndroidAudioSyncEncoder(),
+            audioDecoder = AndroidSyncAudioDecoder(audioImporter),
+            cacheRootDir = cacheDir
         )
     }
 

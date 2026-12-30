@@ -110,6 +110,46 @@ class AudioImportConverter(context: Context) {
         }
     }
 
+    /**
+     * Конвертирует уже скачанный локальный аудиофайл (например, `.m4a` из транзитного буфера)
+     * в нормализованный 16 kHz Mono 16-bit PCM WAV без промежуточного копирования через ContentResolver.
+     */
+    suspend fun convertLocalFileToNormalizedWav(
+        sourceFile: File,
+        noteId: String,
+        onDecodeProgress: (suspend (Float) -> Unit)? = null
+    ): ConvertedAudioResult = withContext(Dispatchers.IO) {
+        val outWavFile = createTargetWavFile(noteId)
+        try {
+            val viaCodec = runCatching {
+                decodeWithMediaCodec(
+                    uri = null,
+                    localFallbackFile = sourceFile,
+                    outWavFile = outWavFile,
+                    onProgress = onDecodeProgress
+                )
+            }
+            val durationMs = if (viaCodec.isSuccess) {
+                viaCodec.getOrThrow()
+            } else {
+                Log.w(TAG, "MediaCodec failed for local file ${sourceFile.name}, trying raw WAV fallback", viaCodec.exceptionOrNull())
+                decodeRawWavFallback(
+                    sourceFile = sourceFile,
+                    outWavFile = outWavFile,
+                    onProgress = onDecodeProgress
+                )
+            }
+            ConvertedAudioResult(
+                wavFile = outWavFile,
+                originalDisplayName = sourceFile.name,
+                durationMs = durationMs
+            )
+        } catch (e: Exception) {
+            if (outWavFile.exists()) outWavFile.delete()
+            throw e
+        }
+    }
+
     private fun copyUriToTempCache(uri: Uri, noteId: String): File {
         val tmp = File(appContext.cacheDir, "import_src_$noteId.tmp")
         val input = appContext.contentResolver.openInputStream(uri)

@@ -30,10 +30,14 @@ import com.example.voicenote.llm.LlmTransferState
 import com.example.voicenote.llm.SummaryStyle
 import com.example.voicenote.service.RecordingService
 import com.example.voicenote.service.TranscriptionWorkItem
+import com.example.voicenote.shared.ServerInfoResponse
+import com.example.voicenote.shared.StorageUsageDto
 import com.example.voicenote.sync.AccountSessionState
+import com.example.voicenote.sync.AudioTransferState
 import com.example.voicenote.sync.SyncSettings
 import com.example.voicenote.sync.SyncState
 import com.example.voicenote.update.AppReleaseInfo
+import com.example.voicenote.worker.AudioUploadWorker
 import com.example.voicenote.update.AppUpdateCheckOutcome
 import com.example.voicenote.update.AppUpdateDownloadState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -67,6 +71,7 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
     private val appUpdateManager = voiceApp.appUpdateManager
     private val accountStorage = voiceApp.accountStorage
     private val syncRepository = voiceApp.syncRepository
+    private val transitAudioManager = voiceApp.transitAudioManager
     private val audioPlayer = NoteAudioPlayer(viewModelScope)
 
     private val _searchQuery = MutableStateFlow("")
@@ -130,6 +135,11 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
     val accountSession: StateFlow<AccountSessionState> = syncRepository.sessionState
     val syncSettings: StateFlow<SyncSettings> = syncRepository.syncSettings
     val syncState: StateFlow<SyncState> = syncRepository.syncState
+    val storageUsage: StateFlow<StorageUsageDto?> = syncRepository.storageUsage
+    val serverInfo: StateFlow<ServerInfoResponse?> = syncRepository.serverInfo
+    val audioTransferStates: StateFlow<Map<String, AudioTransferState>> = transitAudioManager.transferStates
+
+    private val audioTransferJobs = mutableMapOf<String, Job>()
 
     private val appPrefs = application.getSharedPreferences("asr_model_prefs", Context.MODE_PRIVATE)
     private val _keepScreenOnTranscribing = MutableStateFlow(
@@ -604,6 +614,69 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
         accountStorage.setAudioSyncWifiOnly(enabled)
     }
 
+    fun uploadNoteAudio(noteId: String) {
+        if (audioTransferJobs[noteId]?.isActive == true) return
+        audioTransferJobs[noteId] = viewModelScope.launch {
+            val result = transitAudioManager.uploadNoteAudio(noteId, skipIfAlreadySyncedSameHash = false)
+            result.fold(
+                onSuccess = { resp ->
+                    val ttlHours = resp?.storage?.audioTtlHours ?: 168L
+                    val days = (ttlHours / 24L).coerceAtLeast(1L)
+                    _localUiMessages.tryEmit("Аудио отправлено в облачный буфер (хранится $days дн.)")
+                },
+                onFailure = { err ->
+                    _localUiMessages.tryEmit(err.localizedMessage ?: "Не удалось отправить аудио")
+                }
+            )
+            audioTransferJobs.remove(noteId)
+        }
+    }
+
+    fun downloadNoteAudio(noteId: String, andTranscribe: Boolean = false) {
+        if (audioTransferJobs[noteId]?.isActive == true) return
+        audioTransferJobs[noteId] = viewModelScope.launch {
+            val result = transitAudioManager.downloadNoteAudio(noteId)
+            result.fold(
+                onSuccess = {
+                    if (andTranscribe) {
+                        if (engineState.value is EngineState.Ready) {
+                            retranscribeNote(noteId)
+                        } else {
+                            _localUiMessages.tryEmit("Аудио скачано. Установите модель ASR в менеджере моделей для расшифровки.")
+                            openModelManager(initialTab = 0)
+                        }
+                    } else {
+                        _localUiMessages.tryEmit("Аудио скачано и готово к прослушиванию")
+                    }
+                },
+                onFailure = { err ->
+                    _localUiMessages.tryEmit(err.localizedMessage ?: "Не удалось скачать аудио")
+                }
+            )
+            audioTransferJobs.remove(noteId)
+        }
+    }
+
+    fun deleteRemoteAudio(noteId: String) {
+        if (audioTransferJobs[noteId]?.isActive == true) return
+        audioTransferJobs[noteId] = viewModelScope.launch {
+            val result = transitAudioManager.deleteRemoteAudio(noteId)
+            result.fold(
+                onSuccess = {
+                    _localUiMessages.tryEmit("Аудио удалено из облачного буфера")
+                },
+                onFailure = { err ->
+                    _localUiMessages.tryEmit(err.localizedMessage ?: "Не удалось удалить аудио из облака")
+                }
+            )
+            audioTransferJobs.remove(noteId)
+        }
+    }
+
+    fun cancelAudioTransfer(noteId: String) {
+        audioTransferJobs.remove(noteId)?.cancel()
+    }
+
     /**
      * Потоковая запись с микрофона в WAV на диск + опциональная живая расшифровка.
      * Если отключена авто-расшифровка, запись работает даже без установленной ASR-модели.
@@ -737,6 +810,15 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
                             updatedAt = System.currentTimeMillis()
                         )
                     )
+                    val session = accountStorage.currentSession()
+                    val settings = accountStorage.currentSettings()
+                    if (session.isLoggedIn && settings.autoUploadUntranscribedAudio && wavFile?.exists() == true) {
+                        AudioUploadWorker.enqueueNoteAudioUpload(
+                            context = getApplication(),
+                            noteId = targetNoteId,
+                            wifiOnly = settings.audioSyncWifiOnly
+                        )
+                    }
                 }
             }
             return
