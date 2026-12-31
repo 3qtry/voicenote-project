@@ -10,7 +10,7 @@ set -euo pipefail
 # ==============================================================================
 
 REPO_URL="${VOICENOTE_REPO_URL:-https://github.com/3qtry/voicenote-project.git}"
-REPO_BRANCH="${VOICENOTE_BRANCH:-main}"
+REPO_BRANCH="${VOICENOTE_BRANCH:-}"
 
 if [[ -t 1 ]]; then
     C_BOLD="\033[1m"
@@ -273,21 +273,31 @@ resolve_project_dir() {
     prompt_default "Директория для установки сервера VoiceNote" "$default_dir" PROJECT_DIR
 
     if [[ -d "$PROJECT_DIR/.git" ]]; then
-        info "Директория уже содержит git-репозиторий — обновляю ветку ${REPO_BRANCH}..."
-        git -C "$PROJECT_DIR" fetch --depth 1 origin "$REPO_BRANCH"
-        git -C "$PROJECT_DIR" checkout "$REPO_BRANCH"
-        git -C "$PROJECT_DIR" pull --ff-only origin "$REPO_BRANCH"
+        if [[ -n "$REPO_BRANCH" ]]; then
+            info "Директория уже содержит git-репозиторий — обновляю ветку ${REPO_BRANCH}..."
+            git -C "$PROJECT_DIR" fetch --depth 1 origin "$REPO_BRANCH"
+            git -C "$PROJECT_DIR" checkout "$REPO_BRANCH"
+            git -C "$PROJECT_DIR" pull --ff-only origin "$REPO_BRANCH"
+        else
+            info "Директория уже содержит git-репозиторий — обновляю текущую ветку..."
+            git -C "$PROJECT_DIR" pull --ff-only
+        fi
     elif [[ -d "$PROJECT_DIR" && -f "$PROJECT_DIR/deploy/docker-compose.yml" ]]; then
         ok "Использую существующую директорию: $PROJECT_DIR"
     else
-        info "Клонирую репозиторий ${REPO_URL} (ветка ${REPO_BRANCH}) в ${PROJECT_DIR}..."
         if [[ ! -w "$(dirname "$PROJECT_DIR")" && -n "$SUDO" ]]; then
             $SUDO mkdir -p "$PROJECT_DIR"
             $SUDO chown -R "$(id -u):$(id -g)" "$PROJECT_DIR"
         else
             mkdir -p "$PROJECT_DIR"
         fi
-        git clone --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$PROJECT_DIR"
+        if [[ -n "$REPO_BRANCH" ]]; then
+            info "Клонирую репозиторий ${REPO_URL} (ветка ${REPO_BRANCH}) в ${PROJECT_DIR}..."
+            git clone --depth 1 --branch "$REPO_BRANCH" "$REPO_URL" "$PROJECT_DIR"
+        else
+            info "Клонирую репозиторий ${REPO_URL} (ветка по умолчанию) в ${PROJECT_DIR}..."
+            git clone --depth 1 "$REPO_URL" "$PROJECT_DIR"
+        fi
     fi
 }
 

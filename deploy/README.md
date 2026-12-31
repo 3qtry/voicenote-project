@@ -11,7 +11,7 @@
 Скопируйте [setup-server.sh](setup-server.sh) на сервер (или скачайте напрямую) и запустите:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/3qtry/voicenote-project/main/deploy/setup-server.sh -o setup-server.sh
+curl -fsSL https://raw.githubusercontent.com/3qtry/voicenote-project/master/deploy/setup-server.sh -o setup-server.sh
 bash setup-server.sh
 ```
 
