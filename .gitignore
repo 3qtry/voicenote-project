@@ -11,6 +11,8 @@
 local.properties
 deploy/.env
 deploy/backups/
+deploy/prebuilt/
+deploy/docker-compose.override.yml
 /data/
 server/data/
 *.jks

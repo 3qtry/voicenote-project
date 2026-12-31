@@ -4,13 +4,21 @@ set -euo pipefail
 # ==============================================================================
 # VoiceNote Sync Server — интерактивный установщик и конфигуратор для Linux VPS
 #
-# Можно запускать двумя способами:
-#   1. Скопировать один этот файл на чистый VPS и выполнить: bash setup-server.sh
-#   2. Запустить прямо из клонированного репозитория: bash deploy/setup-server.sh
+# Быстрый запуск на любом VPS (тянет готовый лёгкий JRE-образ ~120 МБ без сборки):
+#   bash setup-server.sh
+#
+# Опциональные переменные окружения:
+#   VOICENOTE_IMAGE=ghcr.io/3qtry/voicenote-project/server:latest  # готовый Docker-образ
+#   VOICENOTE_DIST_TAR=/tmp/server-dist.tar.gz                     # сборка лёгкого образа из локального dist-архива
+#   VOICENOTE_BUILD_LOCAL=true                                     # принудительно собрать из исходников на VPS
+#   VOICENOTE_REPO_URL=... / VOICENOTE_BRANCH=...                  # свой форк / ветка
 # ==============================================================================
 
 REPO_URL="${VOICENOTE_REPO_URL:-https://github.com/3qtry/voicenote-project.git}"
 REPO_BRANCH="${VOICENOTE_BRANCH:-}"
+DEFAULT_PREBUILT_IMAGE="${VOICENOTE_IMAGE:-ghcr.io/3qtry/voicenote-project/server:latest}"
+DIST_TAR_PATH="${VOICENOTE_DIST_TAR:-}"
+FORCE_LOCAL_BUILD="${VOICENOTE_BUILD_LOCAL:-false}"
 
 if [[ -t 1 ]]; then
     C_BOLD="\033[1m"
@@ -182,7 +190,6 @@ is_port_available_for_voicenote() {
     if ! is_port_busy "$port"; then
         return 0
     fi
-    # При повторном запуске (reconfigure) собственный работающий контейнер не считаем конфликтом
     if [[ -n "$existing_own_port" && "$port" == "$existing_own_port" ]] && is_container_running "voicenote-server"; then
         return 0
     fi
@@ -193,7 +200,6 @@ find_random_free_port() {
     local candidate=""
     local attempt=0
     while [[ "$attempt" -lt 40 ]]; do
-        # Диапазон 18000..47999 — вне системных и типовых портов сервисов
         candidate=$(( 18000 + (RANDOM % 30000) ))
         if ! is_port_busy "$candidate"; then
             printf '%s' "$candidate"
@@ -201,7 +207,6 @@ find_random_free_port() {
         fi
         attempt=$((attempt + 1))
     done
-    # Запасной линейный поиск
     for candidate in $(seq 18080 18200); do
         if ! is_port_busy "$candidate"; then
             printf '%s' "$candidate"
@@ -252,18 +257,95 @@ detect_public_ip() {
     printf '%s' "${ip:-<IP-ВАШЕГО-СЕРВЕРА>}"
 }
 
+ensure_swap_before_local_build() {
+    [[ -r /proc/meminfo ]] || return 0
+    local mem_kb swap_kb total_mb
+    mem_kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
+    swap_kb="$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)"
+    total_mb=$(( (mem_kb + swap_kb) / 1024 ))
+
+    if [[ "$total_mb" -ge 2400 ]]; then
+        return 0
+    fi
+
+    warn "На сервере мало памяти (RAM+Swap = ${total_mb} МБ). Локальная сборка Gradle без swap может вызвать OOM Killer."
+    if [[ -f /swapfile ]]; then
+        warn "Файл /swapfile уже существует — проверьте swapon -s перед сборкой."
+        return 0
+    fi
+
+    read -r -p "Создать swap-файл 2 ГБ (/swapfile) для безопасной сборки? [Y/n]: " make_swap
+    make_swap="${make_swap:-Y}"
+    if [[ ! "$make_swap" =~ ^[Yy]$ ]]; then
+        warn "Продолжаю без swap. Если сборка упадёт по памяти, соберите дистрибутив на ПК (./gradlew :server:distTar) и передайте через VOICENOTE_DIST_TAR."
+        return 0
+    fi
+
+    info "Создаю 2 ГБ swap-файл /swapfile..."
+    if $SUDO fallocate -l 2G /swapfile 2>/dev/null || $SUDO dd if=/dev/zero of=/swapfile bs=1M count=2048 status=progress; then
+        $SUDO chmod 600 /swapfile
+        $SUDO mkswap /swapfile >/dev/null
+        $SUDO swapon /swapfile
+        if ! grep -q '^/swapfile ' /etc/fstab 2>/dev/null; then
+            echo '/swapfile none swap sw 0 0' | $SUDO tee -a /etc/fstab >/dev/null
+        fi
+        ok "Swap 2 ГБ активирован"
+    else
+        warn "Не удалось создать /swapfile (возможно, ограничение контейнера OpenVZ/LXC)."
+    fi
+}
+
+build_runtime_image_from_tar() {
+    local tar_file="$1"
+    local project_dir="$2"
+    local target_tag="$3"
+
+    if [[ ! -f "$tar_file" ]]; then
+        err "Архив дистрибутива не найден: ${tar_file}"
+        exit 1
+    fi
+
+    local stage_dir="${project_dir}/deploy/prebuilt"
+    rm -rf "$stage_dir"
+    mkdir -p "${stage_dir}/extract" "${stage_dir}/dist"
+
+    info "Распаковываю дистрибутив ${tar_file}..."
+    tar -xf "$tar_file" -C "${stage_dir}/extract"
+
+    local bin_server_path=""
+    bin_server_path="$(find "${stage_dir}/extract" -maxdepth 3 -type f -path '*/bin/server' | head -n 1 || true)"
+    if [[ -z "$bin_server_path" ]]; then
+        err "В архиве не найден файл bin/server. Соберите архив командой ./gradlew :server:distTar"
+        rm -rf "$stage_dir"
+        exit 1
+    fi
+
+    local dist_root
+    dist_root="$(cd "$(dirname "$bin_server_path")/.." && pwd)"
+    cp -a "${dist_root}/." "${stage_dir}/dist/"
+    rm -rf "${stage_dir}/extract"
+
+    info "Собираю лёгкий JRE-образ ${target_tag} (без Gradle/JDK)..."
+    "${DOCKER_CMD[@]}" build \
+        -f "${project_dir}/server/Dockerfile.runtime" \
+        --build-arg "DIST_DIR=deploy/prebuilt/dist" \
+        -t "$target_tag" \
+        "$project_dir"
+
+    rm -rf "${stage_dir}/dist"
+    ok "Лёгкий образ ${target_tag} собран"
+}
+
 resolve_project_dir() {
     local script_dir=""
     script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-    # Случай 1: скрипт запущен прямо из папки deploy/ внутри репозитория
     if [[ -f "$script_dir/docker-compose.yml" && -f "$script_dir/../server/Dockerfile" ]]; then
         PROJECT_DIR="$(cd "$script_dir/.." && pwd)"
         ok "Обнаружен локальный репозиторий: $PROJECT_DIR"
         return 0
     fi
 
-    # Случай 2: скрипт запущен отдельно на чистом VPS — клонируем репозиторий
     ensure_git
     local default_dir="/opt/voicenote"
     if [[ "${EUID:-$(id -u)}" -ne 0 && ! -w /opt ]]; then
@@ -302,7 +384,7 @@ resolve_project_dir() {
 }
 
 configure_firewall_if_ufw() {
-    local enable_https="$1"
+    local access_mode="$1"
     local bind_port="$2"
     if ! command -v ufw >/dev/null 2>&1; then
         return 0
@@ -314,7 +396,7 @@ configure_firewall_if_ufw() {
     fi
 
     echo ""
-    if [[ "$enable_https" == "true" ]]; then
+    if [[ "$access_mode" == "1" ]]; then
         read -r -p "Обнаружен активный UFW. Открыть порты 80/tcp и 443/tcp для HTTPS? [Y/n]: " open_fw
         open_fw="${open_fw:-Y}"
         if [[ "$open_fw" =~ ^[Yy]$ ]]; then
@@ -322,7 +404,7 @@ configure_firewall_if_ufw() {
             $SUDO ufw allow 443/tcp >/dev/null
             ok "Порты 80 и 443 открыты в UFW"
         fi
-    else
+    elif [[ "$access_mode" == "3" ]]; then
         read -r -p "Обнаружен активный UFW. Открыть порт ${bind_port}/tcp? [Y/n]: " open_fw
         open_fw="${open_fw:-Y}"
         if [[ "$open_fw" =~ ^[Yy]$ ]]; then
@@ -367,10 +449,10 @@ main() {
         exit 1
     fi
 
-    # Подгружаем текущие значения при повторном запуске, чтобы не сбрасывать секрет и настройки
-    local cur_jwt cur_https cur_domain cur_port cur_allow_reg cur_invite cur_ttl cur_buf cur_single
+    local cur_jwt cur_https cur_bind_host cur_domain cur_port cur_allow_reg cur_invite cur_ttl cur_buf cur_single cur_image
     cur_jwt="$(read_env_value "$env_file" "JWT_SECRET")"
     cur_https="$(read_env_value "$env_file" "ENABLE_HTTPS")"
+    cur_bind_host="$(read_env_value "$env_file" "BIND_HOST")"
     cur_domain="$(read_env_value "$env_file" "DOMAIN")"
     cur_port="$(read_env_value "$env_file" "BIND_PORT")"
     cur_allow_reg="$(read_env_value "$env_file" "ALLOW_REGISTRATION")"
@@ -378,52 +460,66 @@ main() {
     cur_ttl="$(read_env_value "$env_file" "AUDIO_TTL_HOURS")"
     cur_buf="$(read_env_value "$env_file" "MAX_USER_AUDIO_BUFFER_MB")"
     cur_single="$(read_env_value "$env_file" "MAX_SINGLE_AUDIO_MB")"
+    cur_image="$(read_env_value "$env_file" "VOICENOTE_IMAGE")"
 
     echo ""
     printf "${C_BOLD}1. Режим доступа к серверу${C_RESET}\n"
-    echo "   1) HTTPS с доменом (автоматический SSL Let's Encrypt через Caddy — рекомендуется для VPS)"
-    echo "   2) HTTP по IP и порту (для локальной сети, тестов или за своим Nginx/Traefik)"
+    echo "   1) HTTPS с доменом (автоматический SSL Let's Encrypt через встроенный Caddy)"
+    echo "   2) За существующим Nginx / reverse-proxy (только 127.0.0.1 — не трогает 80/443)"
+    echo "   3) HTTP по IP и порту (открытый порт — для локальной сети или быстрого теста)"
+
     local default_mode="1"
-    if [[ "$cur_https" == "false" ]]; then
+    if [[ "$cur_https" == "false" && "$cur_bind_host" == "127.0.0.1" ]]; then
+        default_mode="2"
+    elif [[ "$cur_https" == "false" ]]; then
+        default_mode="3"
+    elif ! is_container_running "voicenote-caddy" && (is_port_busy 80 || is_port_busy 443); then
+        warn "На сервере уже заняты порты 80/443 (например, Nginx/Xray) — рекомендую режим 2."
         default_mode="2"
     fi
+
     local access_mode=""
-    prompt_default "Выберите режим (1 или 2)" "$default_mode" access_mode
+    prompt_default "Выберите режим (1, 2 или 3)" "$default_mode" access_mode
 
     local enable_https="false"
-    local bind_host="0.0.0.0"
+    local bind_host="127.0.0.1"
     local bind_port="${cur_port:-8080}"
     local domain="${cur_domain:-}"
 
-    if [[ "$access_mode" == "1" ]]; then
-        enable_https="true"
-        bind_host="127.0.0.1"
-        while true; do
-            prompt_default "Введите домен для сервера (например, sync.example.com)" "$domain" domain
-            domain="${domain#https://}"
-            domain="${domain#http://}"
-            domain="${domain%%/*}"
-            if [[ -n "$domain" && "$domain" == *.* ]]; then
-                break
+    case "$access_mode" in
+        1)
+            enable_https="true"
+            bind_host="127.0.0.1"
+            while true; do
+                prompt_default "Введите домен для сервера (например, sync.example.com)" "$domain" domain
+                domain="${domain#https://}"
+                domain="${domain#http://}"
+                domain="${domain%%/*}"
+                if [[ -n "$domain" && "$domain" == *.* ]]; then
+                    break
+                fi
+                warn "Укажите корректное доменное имя (например, sync.example.com)."
+            done
+            info "Убедитесь, что A-запись DNS для ${domain} указывает на IP этого сервера."
+            if ! is_container_running "voicenote-caddy" && (is_port_busy 80 || is_port_busy 443); then
+                warn "Порт 80 или 443 уже занят на хосте. Caddy не сможет их занять — лучше выбрать режим 2."
             fi
-            warn "Укажите корректное доменное имя (должно содержать точку, например sync.example.com)."
-        done
-        info "Убедитесь, что A-запись DNS для ${domain} указывает на IP этого сервера."
-
-        if ! is_container_running "voicenote-caddy"; then
-            if is_port_busy 80 || is_port_busy 443; then
-                warn "Порт 80 или 443 уже занят на хосте (например, Nginx/Apache). Caddy не сможет их занять."
-                warn "Если у вас уже есть веб-сервер, выберите режим 2 (HTTP) и проксируйте запросы на него."
-            fi
-        fi
-
-        prompt_host_port "Локальный порт на 127.0.0.1 (для healthcheck и manage-server.sh)" "${cur_port:-8080}" "$cur_port" bind_port
-    else
-        enable_https="false"
-        bind_host="0.0.0.0"
-        domain="${domain:-localhost}"
-        prompt_host_port "Порт на хосте (можно указать свой или принять свободный)" "${cur_port:-8080}" "$cur_port" bind_port
-    fi
+            prompt_host_port "Локальный порт на 127.0.0.1 (для healthcheck)" "${cur_port:-8080}" "$cur_port" bind_port
+            ;;
+        2)
+            enable_https="false"
+            bind_host="127.0.0.1"
+            domain="${domain:-example.com}"
+            prompt_host_port "Локальный порт на 127.0.0.1 для Nginx proxy_pass" "${cur_port:-8080}" "$cur_port" bind_port
+            ;;
+        *)
+            access_mode="3"
+            enable_https="false"
+            bind_host="0.0.0.0"
+            domain="${domain:-localhost}"
+            prompt_host_port "Порт на хосте (можно указать свой или принять свободный)" "${cur_port:-8080}" "$cur_port" bind_port
+            ;;
+    esac
 
     echo ""
     printf "${C_BOLD}2. Политика регистрации пользователей${C_RESET}\n"
@@ -490,8 +586,40 @@ main() {
         ok "Сохранён существующий JWT_SECRET (активные сессии не сбросятся)"
     fi
 
+    # 4. Получение лёгкого Docker-образа без тяжёлой компиляции на VPS
+    echo ""
+    local resolved_image="${cur_image:-$DEFAULT_PREBUILT_IMAGE}"
+    local use_prebuilt_image="true"
+    local needs_source_build="false"
+
+    if [[ -n "$DIST_TAR_PATH" ]]; then
+        resolved_image="voicenote-server:local"
+        use_prebuilt_image="false"
+        build_runtime_image_from_tar "$DIST_TAR_PATH" "$PROJECT_DIR" "$resolved_image"
+    elif [[ "$FORCE_LOCAL_BUILD" == "true" ]]; then
+        resolved_image="voicenote-server:local"
+        use_prebuilt_image="false"
+        needs_source_build="true"
+    else
+        if [[ "$resolved_image" == "voicenote-server:local" ]]; then
+            resolved_image="$DEFAULT_PREBUILT_IMAGE"
+        fi
+        info "Пробую скачать готовый лёгкий образ ${resolved_image} (без сборки Gradle на VPS)..."
+        if "${DOCKER_CMD[@]}" pull "$resolved_image"; then
+            ok "Готовый образ ${resolved_image} загружен!"
+            use_prebuilt_image="true"
+        else
+            warn "Не удалось скачать ${resolved_image} (возможно, пакет GHCR ещё приватный или недоступен)."
+            resolved_image="voicenote-server:local"
+            use_prebuilt_image="false"
+            needs_source_build="true"
+        fi
+    fi
+
     cat > "$env_file" <<EOF
 # Сгенерировано setup-server.sh ($(date -u '+%Y-%m-%d %H:%M:%S UTC'))
+VOICENOTE_IMAGE=${resolved_image}
+USE_PREBUILT_IMAGE=${use_prebuilt_image}
 JWT_SECRET=${jwt_secret}
 ENABLE_HTTPS=${enable_https}
 BIND_HOST=${bind_host}
@@ -508,31 +636,37 @@ EOF
     chmod +x "${deploy_dir}/setup-server.sh" "${deploy_dir}/manage-server.sh" 2>/dev/null || true
     ok "Конфигурация записана в ${env_file} (права 600)"
 
-    configure_firewall_if_ufw "$enable_https" "$bind_port"
+    configure_firewall_if_ufw "$access_mode" "$bind_port"
 
-    echo ""
-    info "Собираю Docker-образ и запускаю VoiceNote Sync Server (первая сборка занимает 1–3 минуты)..."
     local compose_args=(-f "${deploy_dir}/docker-compose.yml" --env-file "$env_file")
     if [[ "$enable_https" == "true" ]]; then
-        "${DOCKER_CMD[@]}" compose "${compose_args[@]}" --profile https up -d --build
-    else
+        compose_args+=(--profile https)
+    fi
+
+    if [[ "$needs_source_build" == "true" ]]; then
+        ensure_swap_before_local_build
+        info "Собираю образ из исходников и запускаю VoiceNote Sync Server..."
         "${DOCKER_CMD[@]}" compose "${compose_args[@]}" up -d --build
+    else
+        info "Запускаю VoiceNote Sync Server из готового лёгкого образа..."
+        "${DOCKER_CMD[@]}" compose "${compose_args[@]}" up -d --no-build
     fi
 
     wait_for_health "$bind_port"
 
     local client_url=""
-    if [[ "$enable_https" == "true" ]]; then
-        client_url="https://${domain}"
-    else
-        client_url="http://$(detect_public_ip):${bind_port}"
-    fi
+    case "$access_mode" in
+        1) client_url="https://${domain}" ;;
+        2) client_url="https://<ВАШ-ДОМЕН>/voicenote (после добавления location в Nginx)" ;;
+        *) client_url="http://$(detect_public_ip):${bind_port}" ;;
+    esac
 
     echo ""
     printf "${C_GREEN}${C_BOLD}================================================================${C_RESET}\n"
-    printf "${C_GREEN}${C_BOLD}  VoiceNote Sync Server готов к подключению!${C_RESET}\n"
+    printf "${C_GREEN}${C_BOLD}  VoiceNote Sync Server готов к работе!${C_RESET}\n"
     printf "${C_GREEN}${C_BOLD}================================================================${C_RESET}\n"
     printf "  Адрес для приложения:  ${C_BOLD}%s${C_RESET}\n" "$client_url"
+    printf "  Образ Docker:          %s\n" "$resolved_image"
     if [[ "$allow_registration" == "true" && -n "$invite_code" ]]; then
         printf "  Инвайт-код:            ${C_BOLD}%s${C_RESET}\n" "$invite_code"
     elif [[ "$allow_registration" == "false" ]]; then
@@ -541,14 +675,33 @@ EOF
         printf "  Регистрация:           открыта\n"
     fi
     printf "  Аудио-буфер:           %s МБ / пользователь, TTL %s ч.\n" "$max_user_mb" "$audio_ttl_hours"
-    echo ""
-    echo "  В приложении VoiceNote откройте:"
-    echo "    «Модели и аккаунт» → «Аккаунт и синк» → вставьте адрес выше → «Проверить сервер»"
+
+    if [[ "$access_mode" == "2" ]]; then
+        echo ""
+        echo "  Добавьте этот блок в ваш HTTPS server { ... } в Nginx и выполните nginx -t && systemctl reload nginx:"
+        cat <<NGINXEOF
+
+    location ^~ /voicenote/ {
+        proxy_pass http://127.0.0.1:${bind_port}/;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        client_max_body_size 70m;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+NGINXEOF
+    fi
+
     echo ""
     echo "  Полезные команды управления:"
     echo "    bash ${deploy_dir}/manage-server.sh status       # статус и healthcheck"
     echo "    bash ${deploy_dir}/manage-server.sh logs         # просмотр логов"
-    echo "    bash ${deploy_dir}/manage-server.sh update       # обновить код и пересобрать"
+    echo "    bash ${deploy_dir}/manage-server.sh update       # обновить образ (быстрый pull)"
     echo "    bash ${deploy_dir}/manage-server.sh backup       # резервная копия БД"
     echo "    bash ${deploy_dir}/manage-server.sh reconfigure  # изменить настройки"
     printf "${C_GREEN}${C_BOLD}================================================================${C_RESET}\n\n"

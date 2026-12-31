@@ -1,5 +1,6 @@
 # Сохраняем Unix LF для shell-скриптов и Docker-файлов даже при работе на Windows
 *.sh text eol=lf
 Dockerfile text eol=lf
+Dockerfile.* text eol=lf
 Caddyfile text eol=lf
 gradlew text eol=lf

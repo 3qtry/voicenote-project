@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+
+# Лёгкий runtime-образ из заранее собранного дистрибутива (:server:installDist).
+# Используется в GitHub Actions (GHCR) и при деплое из локального архива без Gradle на VPS.
+FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache curl && \
+    addgroup -S voicenote && \
+    adduser -S -G voicenote voicenote
+
+WORKDIR /app
+ARG DIST_DIR=server/build/install/server
+COPY ${DIST_DIR} ./
+
+RUN sed -i 's/\r$//' /app/bin/server && \
+    chmod +x /app/bin/server && \
+    mkdir -p /data && \
+    chown -R voicenote:voicenote /data /app
+USER voicenote
+
+ENV HOST=0.0.0.0 \
+    PORT=8080 \
+    DATA_DIR=/data \
+    JAVA_OPTS="-Xms64m -Xmx256m"
+
+VOLUME ["/data"]
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8080/api/v1/health || exit 1
+
+ENTRYPOINT ["/app/bin/server"]

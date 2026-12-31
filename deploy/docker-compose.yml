@@ -1,5 +1,6 @@
 services:
   voicenote-server:
+    image: "${VOICENOTE_IMAGE:-ghcr.io/3qtry/voicenote-project/server:latest}"
     build:
       context: ..
       dockerfile: server/Dockerfile

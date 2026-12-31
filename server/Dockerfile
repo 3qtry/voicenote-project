@@ -9,10 +9,12 @@ COPY shared ./shared
 COPY server ./server
 
 # Собираем только :shared и :server без Android SDK и AGP
+# (in-process компиляция Kotlin не форкает вторую JVM и укладывается в 1-2 ГБ VPS)
 RUN chmod +x ./gradlew && \
     sed -i '/include(":app")/d' settings.gradle.kts && \
     sed -i '/android\.application\|kotlin\.compose\|plugins\.ksp/d' build.gradle.kts && \
-    ./gradlew :server:installDist --no-daemon
+    sed -i 's/-Xmx2048m/-Xmx640m/g' gradle.properties && \
+    ./gradlew :server:installDist --no-daemon --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process
 
 FROM eclipse-temurin:21-jre-alpine AS runtime
 RUN apk add --no-cache curl && \
