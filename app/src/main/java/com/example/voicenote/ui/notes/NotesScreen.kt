@@ -74,6 +74,8 @@ import androidx.core.content.ContextCompat
 import com.example.voicenote.R
 import com.example.voicenote.asr.EngineState
 import com.example.voicenote.data.VoiceNote
+import com.example.voicenote.sync.AccountSessionState
+import com.example.voicenote.sync.SyncState
 import com.example.voicenote.ui.components.AudioWaveform
 import com.example.voicenote.ui.models.ModelManagerDialog
 import com.example.voicenote.ui.update.AppUpdateDialog
@@ -125,6 +127,17 @@ fun NotesScreen(
     val forceShowAppUpdateDialog by viewModel.forceShowAppUpdateDialog.collectAsState()
     var pendingInstallApk by remember { mutableStateOf<File?>(null) }
 
+    val accountSession by viewModel.accountSession.collectAsState()
+    val syncSettings by viewModel.syncSettings.collectAsState()
+    val syncState by viewModel.syncState.collectAsState()
+    val storageUsage by viewModel.storageUsage.collectAsState()
+    val serverInfo by viewModel.serverInfo.collectAsState()
+    val accountSessions by viewModel.accountSessions.collectAsState()
+    val accountBusy by viewModel.accountBusy.collectAsState()
+    val isLoadingSessions by viewModel.isLoadingSessions.collectAsState()
+    val accountError by viewModel.accountError.collectAsState()
+    val audioTransferStates by viewModel.audioTransferStates.collectAsState()
+
     var isSidebarExpanded by rememberSaveable { mutableStateOf(true) }
     var askedNotificationPermOnce by rememberSaveable { mutableStateOf(false) }
 
@@ -142,6 +155,7 @@ fun NotesScreen(
 
     val selectedNote = notes.find { it.id == selectedNoteId }
     val isEngineReady = engineState is EngineState.Ready
+    val canRecordNow = isEngineReady || !syncSettings.autoTranscribeAfterRecording
     val hasModelUpdates = modelsWithUpdates.isNotEmpty() || availableAppUpdate != null
 
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
@@ -249,7 +263,7 @@ fun NotesScreen(
     val requestStartOrStopRecording = {
         if (isRecording) {
             viewModel.stopRecording()
-        } else if (!isEngineReady) {
+        } else if (!canRecordNow) {
             viewModel.openModelManager()
         } else {
             val needed = mutableListOf<String>()
@@ -315,6 +329,28 @@ fun NotesScreen(
                     onDownloadCustomLlmRepo = { viewModel.downloadCustomLlmRepo(it) },
                     onImportLlmGgufFiles = { viewModel.importLlmGgufFiles(it) },
                     onCancelLlmTransfer = { viewModel.cancelLlmDownload() },
+                    accountSession = accountSession,
+                    syncSettings = syncSettings,
+                    syncState = syncState,
+                    storageUsage = storageUsage,
+                    serverInfo = serverInfo,
+                    accountSessions = accountSessions,
+                    accountBusy = accountBusy,
+                    isLoadingSessions = isLoadingSessions,
+                    accountError = accountError,
+                    onClearAccountError = { viewModel.clearAccountError() },
+                    onCheckSyncServer = { viewModel.checkSyncServer(it) },
+                    onLoginAccount = { url, user, pass -> viewModel.loginAccount(url, user, pass) },
+                    onRegisterAccount = { url, user, pass, invite ->
+                        viewModel.registerAccount(url, user, pass, invite)
+                    },
+                    onSyncNow = { viewModel.syncNow() },
+                    onRefreshAccountSessions = { viewModel.refreshAccountSessions() },
+                    onRevokeAccountSession = { viewModel.revokeAccountSession(it) },
+                    onLogoutAccount = { viewModel.logoutAccount(it) },
+                    onToggleAutoTranscribe = { viewModel.setAutoTranscribeAfterRecording(it) },
+                    onToggleAutoUploadAudio = { viewModel.setAutoUploadUntranscribedAudio(it) },
+                    onToggleAudioWifiOnly = { viewModel.setAudioSyncWifiOnly(it) },
                     onDismiss = { viewModel.closeModelManager() }
                 )
             }
@@ -360,7 +396,9 @@ fun NotesScreen(
                         searchQuery = searchQuery,
                         engineState = engineState,
                         hasModelUpdates = hasModelUpdates,
-                        isEngineReady = isEngineReady,
+                        canRecordNow = canRecordNow,
+                        accountSession = accountSession,
+                        syncState = syncState,
                         isRecording = isRecording,
                         isPaused = isPaused,
                         audioLevel = audioLevel,
@@ -372,7 +410,8 @@ fun NotesScreen(
                         onSelectNote = { viewModel.selectNote(it) },
                         onCreateEmptyNote = { viewModel.createEmptyNote() },
                         onImportAudio = launchAudioPicker,
-                        onOpenModelManager = { viewModel.openModelManager() },
+                        onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
+                        onOpenAccountTab = { viewModel.openModelManager(initialTab = 2) },
                         onStartOrStopRecording = requestStartOrStopRecording,
                         onTogglePauseRecording = { viewModel.togglePauseRecording() },
                         onCancelTranscription = { viewModel.cancelTranscription() },
@@ -423,6 +462,12 @@ fun NotesScreen(
                             onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
                             onOpenLlmModelManager = { viewModel.openModelManager(initialTab = 1) },
                             hasInstalledModel = isEngineReady,
+                            isAccountLoggedIn = accountSession.isLoggedIn,
+                            audioTransferState = audioTransferStates[selectedNote.id],
+                            onUploadNoteAudio = { id -> viewModel.uploadNoteAudio(id) },
+                            onDownloadNoteAudio = { id, andTranscribe -> viewModel.downloadNoteAudio(id, andTranscribe) },
+                            onDeleteRemoteAudio = { id -> viewModel.deleteRemoteAudio(id) },
+                            onCancelAudioTransfer = { id -> viewModel.cancelAudioTransfer(id) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
@@ -439,7 +484,9 @@ fun NotesScreen(
                                 searchQuery = searchQuery,
                                 engineState = engineState,
                                 hasModelUpdates = hasModelUpdates,
-                                isEngineReady = isEngineReady,
+                                canRecordNow = canRecordNow,
+                                accountSession = accountSession,
+                                syncState = syncState,
                                 isRecording = isRecording,
                                 isPaused = isPaused,
                                 audioLevel = audioLevel,
@@ -451,7 +498,8 @@ fun NotesScreen(
                                 onSelectNote = { viewModel.selectNote(it) },
                                 onCreateEmptyNote = { viewModel.createEmptyNote() },
                                 onImportAudio = launchAudioPicker,
-                                onOpenModelManager = { viewModel.openModelManager() },
+                                onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
+                                onOpenAccountTab = { viewModel.openModelManager(initialTab = 2) },
                                 onStartOrStopRecording = requestStartOrStopRecording,
                                 onTogglePauseRecording = { viewModel.togglePauseRecording() },
                                 onCancelTranscription = { viewModel.cancelTranscription() },
@@ -516,6 +564,12 @@ fun NotesScreen(
                             onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
                             onOpenLlmModelManager = { viewModel.openModelManager(initialTab = 1) },
                             hasInstalledModel = isEngineReady,
+                            isAccountLoggedIn = accountSession.isLoggedIn,
+                            audioTransferState = selectedNote?.let { audioTransferStates[it.id] },
+                            onUploadNoteAudio = { id -> viewModel.uploadNoteAudio(id) },
+                            onDownloadNoteAudio = { id, andTranscribe -> viewModel.downloadNoteAudio(id, andTranscribe) },
+                            onDeleteRemoteAudio = { id -> viewModel.deleteRemoteAudio(id) },
+                            onCancelAudioTransfer = { id -> viewModel.cancelAudioTransfer(id) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
@@ -534,7 +588,9 @@ private fun NotesSidebarPane(
     searchQuery: String,
     engineState: EngineState,
     hasModelUpdates: Boolean,
-    isEngineReady: Boolean,
+    canRecordNow: Boolean,
+    accountSession: AccountSessionState,
+    syncState: SyncState,
     isRecording: Boolean,
     isPaused: Boolean,
     audioLevel: Float,
@@ -547,6 +603,7 @@ private fun NotesSidebarPane(
     onCreateEmptyNote: () -> Unit,
     onImportAudio: () -> Unit,
     onOpenModelManager: () -> Unit,
+    onOpenAccountTab: () -> Unit,
     onStartOrStopRecording: () -> Unit,
     onTogglePauseRecording: () -> Unit,
     onCancelTranscription: () -> Unit,
@@ -608,6 +665,12 @@ private fun NotesSidebarPane(
                 engineState = engineState,
                 hasModelUpdates = hasModelUpdates,
                 onClick = onOpenModelManager
+            )
+
+            AccountStatusChip(
+                session = accountSession,
+                syncState = syncState,
+                onClick = onOpenAccountTab
             )
 
             OutlinedTextField(
@@ -712,12 +775,12 @@ private fun NotesSidebarPane(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = when {
                                 isRecording -> MaterialTheme.colorScheme.error
-                                isEngineReady -> MaterialTheme.colorScheme.primary
+                                canRecordNow -> MaterialTheme.colorScheme.primary
                                 else -> MaterialTheme.colorScheme.secondaryContainer
                             },
                             contentColor = when {
                                 isRecording -> Color.White
-                                isEngineReady -> MaterialTheme.colorScheme.onPrimary
+                                canRecordNow -> MaterialTheme.colorScheme.onPrimary
                                 else -> MaterialTheme.colorScheme.onSurface
                             }
                         ),
@@ -734,7 +797,7 @@ private fun NotesSidebarPane(
                         Text(
                             text = when {
                                 isRecording -> "Стоп"
-                                isEngineReady -> "Запись"
+                                canRecordNow -> "Запись"
                                 engineState is EngineState.Loading -> "Загрузка..."
                                 else -> "Модель..."
                             }
@@ -864,6 +927,79 @@ private fun CompactLiveRecordingStrip(
                 Spacer(modifier = Modifier.width(5.dp))
                 Text("Стоп", style = MaterialTheme.typography.labelSmall)
             }
+        }
+    }
+}
+
+@Composable
+private fun AccountStatusChip(
+    session: AccountSessionState,
+    syncState: SyncState,
+    onClick: () -> Unit
+) {
+    val (dotColor, label, containerColor) = when {
+        session.requiresReauth -> Triple(
+            MaterialTheme.colorScheme.error,
+            "Аккаунт: требуется повторный вход",
+            MaterialTheme.colorScheme.errorContainer
+        )
+        !session.isLoggedIn -> Triple(
+            MaterialTheme.colorScheme.outline,
+            "Офлайн • Подключить аккаунт и синк",
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        )
+        syncState is SyncState.Syncing -> Triple(
+            MaterialTheme.colorScheme.primary,
+            "@${session.username.orEmpty()} • Синхронизация...",
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        )
+        syncState is SyncState.Error -> Triple(
+            MaterialTheme.colorScheme.error,
+            "@${session.username.orEmpty()} • Ошибка синка",
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+        )
+        else -> Triple(
+            Color(0xFF5DBE7E),
+            "@${session.username.orEmpty()} • Синхронизировано",
+            MaterialTheme.colorScheme.surfaceVariant
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                painter = painterResource(id = R.drawable.ic_ci_reload),
+                contentDescription = "Настройки синхронизации",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp)
+            )
         }
     }
 }

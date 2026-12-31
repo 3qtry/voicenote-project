@@ -6,7 +6,7 @@ services:
     container_name: voicenote-server
     restart: unless-stopped
     ports:
-      - "${BIND_PORT:-8080}:8080"
+      - "${BIND_HOST:-0.0.0.0}:${BIND_PORT:-8080}:8080"
     environment:
       HOST: "0.0.0.0"
       PORT: "8080"
@@ -33,7 +33,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      DOMAIN: "${DOMAIN:?Set DOMAIN in .env for HTTPS profile}"
+      DOMAIN: "${DOMAIN:-localhost}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

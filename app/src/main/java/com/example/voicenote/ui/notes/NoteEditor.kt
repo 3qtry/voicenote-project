@@ -66,6 +66,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -93,9 +94,11 @@ import com.example.voicenote.data.NoteStatus
 import com.example.voicenote.data.VoiceNote
 import com.example.voicenote.llm.ImagePreprocessor
 import com.example.voicenote.llm.SummaryStyle
+import com.example.voicenote.sync.AudioTransferState
 import com.example.voicenote.ui.components.ActionToolbar
 import com.example.voicenote.ui.components.AudioPlayerCard
 import com.example.voicenote.ui.components.SummaryMarkdownWebView
+import com.example.voicenote.ui.components.TransitAudioCard
 import com.example.voicenote.util.NoteExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -155,6 +158,12 @@ fun NoteEditor(
     onOpenModelManager: () -> Unit,
     onOpenLlmModelManager: () -> Unit,
     hasInstalledModel: Boolean,
+    isAccountLoggedIn: Boolean = false,
+    audioTransferState: AudioTransferState? = null,
+    onUploadNoteAudio: (String) -> Unit = {},
+    onDownloadNoteAudio: (noteId: String, andTranscribe: Boolean) -> Unit = { _, _ -> },
+    onDeleteRemoteAudio: (String) -> Unit = {},
+    onCancelAudioTransfer: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (note == null) {
@@ -236,6 +245,7 @@ fun NoteEditor(
         var titleState by remember(note.id) { mutableStateOf(note.title) }
         var summaryState by remember(note.id) { mutableStateOf(note.summary) }
         var prevStatus by remember(note.id) { mutableStateOf(note.noteStatus()) }
+        var lastSyncedRevision by remember(note.id) { mutableLongStateOf(note.serverRevision) }
 
         val audioFileExists = remember(note.audioPath, note.status) {
             !note.audioPath.isNullOrBlank() && File(note.audioPath).exists()
@@ -360,6 +370,16 @@ fun NoteEditor(
             prevStatus = status
         }
 
+        // Подхватываем свежие текст/конспект/заголовок, прилетевшие с сервера в фоне
+        LaunchedEffect(note.serverRevision, note.isDirty) {
+            if (note.serverRevision > lastSyncedRevision && !note.isDirty && status == NoteStatus.READY) {
+                titleState = note.title
+                textState = note.text
+                summaryState = note.summary
+                lastSyncedRevision = note.serverRevision
+            }
+        }
+
         LaunchedEffect(note.title, status) {
             if (note.title != titleState && (titleState.isBlank() || titleState == "Запись идёт..." || titleState == "Расшифровка...")) {
                 titleState = note.title
@@ -464,7 +484,11 @@ fun NoteEditor(
                     }
                     Text(
                         text = when (status) {
-                            NoteStatus.RECORDING -> "Живая запись и расшифровка"
+                            NoteStatus.RECORDING -> if (note.modelUsed != null) {
+                                "Живая запись и расшифровка"
+                            } else {
+                                "Запись аудио"
+                            }
                             NoteStatus.TRANSCRIBING -> "Идёт расшифровка..."
                             NoteStatus.SUMMARIZING -> "Создание конспекта..."
                             else -> "Автосохранение"
@@ -639,6 +663,27 @@ fun NoteEditor(
                         )
                     }
                 }
+            }
+
+            val showTransitAudioCard = status != NoteStatus.RECORDING && (
+                audioTransferState != null ||
+                    (!canShowAudioPlayer && note.hasActiveRemoteAudio()) ||
+                    (canShowAudioPlayer && (isAudioPlayerExpanded || (isAccountLoggedIn && textState.isBlank())))
+                )
+            if (showTransitAudioCard) {
+                Spacer(modifier = Modifier.height(8.dp))
+                TransitAudioCard(
+                    note = note,
+                    hasLocalAudio = canShowAudioPlayer,
+                    isLoggedIn = isAccountLoggedIn,
+                    isBusyTranscribing = isBusyTranscribing,
+                    transferState = audioTransferState,
+                    isCompact = isCompactWindow,
+                    onUploadAudio = { onUploadNoteAudio(note.id) },
+                    onDownloadAudio = { andTranscribe -> onDownloadNoteAudio(note.id, andTranscribe) },
+                    onDeleteRemoteAudio = { onDeleteRemoteAudio(note.id) },
+                    onCancelTransfer = { onCancelAudioTransfer(note.id) }
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))

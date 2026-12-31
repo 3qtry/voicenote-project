@@ -65,6 +65,14 @@ import com.example.voicenote.llm.InstalledLlmModel
 import com.example.voicenote.llm.LlmHuggingFacePreset
 import com.example.voicenote.llm.LlmModelPresets
 import com.example.voicenote.llm.LlmTransferState
+import com.example.voicenote.shared.ServerInfoResponse
+import com.example.voicenote.shared.SessionDto
+import com.example.voicenote.shared.StorageUsageDto
+import com.example.voicenote.sync.AccountSessionState
+import com.example.voicenote.sync.LogoutLocalDataPolicy
+import com.example.voicenote.sync.SyncSettings
+import com.example.voicenote.sync.SyncState
+import com.example.voicenote.ui.sync.AccountSyncTabContent
 import com.example.voicenote.update.AppReleaseInfo
 import com.example.voicenote.update.AppUpdateManager
 import java.text.SimpleDateFormat
@@ -107,10 +115,30 @@ fun ModelManagerDialog(
     onDownloadCustomLlmRepo: (String) -> Unit,
     onImportLlmGgufFiles: (List<Uri>) -> Unit,
     onCancelLlmTransfer: () -> Unit,
+    accountSession: AccountSessionState = AccountSessionState(),
+    syncSettings: SyncSettings = SyncSettings(),
+    syncState: SyncState = SyncState.Idle,
+    storageUsage: StorageUsageDto? = null,
+    serverInfo: ServerInfoResponse? = null,
+    accountSessions: List<SessionDto> = emptyList(),
+    accountBusy: Boolean = false,
+    isLoadingSessions: Boolean = false,
+    accountError: String? = null,
+    onClearAccountError: () -> Unit = {},
+    onCheckSyncServer: (String) -> Unit = {},
+    onLoginAccount: (String, String, String) -> Unit = { _, _, _ -> },
+    onRegisterAccount: (String, String, String, String?) -> Unit = { _, _, _, _ -> },
+    onSyncNow: () -> Unit = {},
+    onRefreshAccountSessions: () -> Unit = {},
+    onRevokeAccountSession: (String) -> Unit = {},
+    onLogoutAccount: (LogoutLocalDataPolicy) -> Unit = {},
+    onToggleAutoTranscribe: (Boolean) -> Unit = {},
+    onToggleAutoUploadAudio: (Boolean) -> Unit = {},
+    onToggleAudioWifiOnly: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var customRepoInput by remember { mutableStateOf("") }
     var customLlmRepoInput by remember { mutableStateOf("") }
     var ignoringBatteryOpt by remember {
@@ -177,11 +205,15 @@ fun ModelManagerDialog(
                     .fillMaxWidth()
                     .padding(if (isCompact) 16.dp else 24.dp)
             ) {
-                val checkSubtitle = remember(selectedTab, lastUpdateCheckMs, isCheckingUpdates) {
-                    if (selectedTab == 1) {
-                        "Локальные LLM (.gguf) • Загружаются только при создании конспекта"
-                    } else {
-                        when {
+                val checkSubtitle = remember(selectedTab, lastUpdateCheckMs, isCheckingUpdates, accountSession.isLoggedIn, accountSession.username) {
+                    when (selectedTab) {
+                        2 -> if (accountSession.isLoggedIn) {
+                            "Аккаунт @${accountSession.username.orEmpty()} • Синхронизация текстов и транзитное аудио"
+                        } else {
+                            "Синхронизация между устройствами • Опционально, работает с вашим VPS"
+                        }
+                        1 -> "Локальные LLM (.gguf) • Загружаются только при создании конспекта"
+                        else -> when {
                             isCheckingUpdates -> "Проверка обновлений на Hugging Face..."
                             lastUpdateCheckMs > 0L -> {
                                 val sdf = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.forLanguageTag("ru"))
@@ -203,7 +235,7 @@ fun ModelManagerDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Менеджер моделей",
+                                text = "Модели и аккаунт",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -257,7 +289,7 @@ fun ModelManagerDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Менеджер моделей",
+                                text = "Модели и аккаунт",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -321,10 +353,10 @@ fun ModelManagerDialog(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                // Переключатель вкладок: Речь (ASR) и Конспект (LLM)
+                // Переключатель вкладок: Речь (ASR), Конспект (LLM) и Аккаунт
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                 ) {
                     val asrTabLabel = if (isCompact) {
                         "Речь (${installedModels.size})"
@@ -332,12 +364,17 @@ fun ModelManagerDialog(
                         "Речь (ASR) • ${installedModels.size}"
                     }
                     val llmTabLabel = if (isCompact) {
-                        "Конспект (${installedLlmModels.size})"
+                        "LLM (${installedLlmModels.size})"
                     } else {
                         "Конспект (LLM) • ${installedLlmModels.size}"
                     }
+                    val accountTabLabel = if (isCompact) {
+                        if (accountSession.isLoggedIn) "Синк ✓" else "Аккаунт"
+                    } else {
+                        if (accountSession.isLoggedIn) "Аккаунт • @${accountSession.username.orEmpty()}" else "Аккаунт и синк"
+                    }
                     val tabPadding = PaddingValues(
-                        horizontal = if (isCompact) 8.dp else 14.dp,
+                        horizontal = if (isCompact) 6.dp else 12.dp,
                         vertical = 6.dp
                     )
                     val tabTextStyle = if (isCompact) {
@@ -346,87 +383,55 @@ fun ModelManagerDialog(
                         MaterialTheme.typography.labelMedium
                     }
 
-                    if (selectedTab == 0) {
-                        Button(
-                            onClick = { selectedTab = 0 },
-                            contentPadding = tabPadding,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_ci_mic),
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
-                            Text(
-                                text = asrTabLabel,
-                                style = tabTextStyle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { selectedTab = 1 },
-                            contentPadding = tabPadding,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_ci_book),
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
-                            Text(
-                                text = llmTabLabel,
-                                style = tabTextStyle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = { selectedTab = 0 },
-                            contentPadding = tabPadding,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_ci_mic),
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
-                            Text(
-                                text = asrTabLabel,
-                                style = tabTextStyle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Button(
-                            onClick = { selectedTab = 1 },
-                            contentPadding = tabPadding,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_ci_book),
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
-                            Text(
-                                text = llmTabLabel,
-                                style = tabTextStyle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    val tabs = listOf(
+                        Triple(0, R.drawable.ic_ci_mic, asrTabLabel),
+                        Triple(1, R.drawable.ic_ci_book, llmTabLabel),
+                        Triple(2, R.drawable.ic_ci_settings, accountTabLabel)
+                    )
+                    tabs.forEach { (idx, iconRes, label) ->
+                        val isSelected = selectedTab == idx
+                        if (isSelected) {
+                            Button(
+                                onClick = { selectedTab = idx },
+                                contentPadding = tabPadding,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = iconRes),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(if (isCompact) 4.dp else 6.dp))
+                                Text(
+                                    text = label,
+                                    style = tabTextStyle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { selectedTab = idx },
+                                contentPadding = tabPadding,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = iconRes),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(if (isCompact) 4.dp else 6.dp))
+                                Text(
+                                    text = label,
+                                    style = tabTextStyle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -764,7 +769,7 @@ fun ModelManagerDialog(
                             }
                         }
                     }
-                } else {
+                } else if (selectedTab == 1) {
                     val activeLlm = installedLlmModels.firstOrNull { it.id == activeLlmModelId }
                     LlmStatusBanner(activeModel = activeLlm)
 
@@ -919,6 +924,37 @@ fun ModelManagerDialog(
                                 }
                             }
                         }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AccountSyncTabContent(
+                            session = accountSession,
+                            syncSettings = syncSettings,
+                            syncState = syncState,
+                            storageUsage = storageUsage,
+                            serverInfo = serverInfo,
+                            sessions = accountSessions,
+                            isBusy = accountBusy,
+                            isLoadingSessions = isLoadingSessions,
+                            errorMessage = accountError,
+                            isCompact = isCompact,
+                            onClearError = onClearAccountError,
+                            onCheckServer = onCheckSyncServer,
+                            onLogin = onLoginAccount,
+                            onRegister = onRegisterAccount,
+                            onSyncNow = onSyncNow,
+                            onRefreshSessions = onRefreshAccountSessions,
+                            onRevokeSession = onRevokeAccountSession,
+                            onLogout = onLogoutAccount,
+                            onToggleAutoTranscribe = onToggleAutoTranscribe,
+                            onToggleAutoUploadAudio = onToggleAutoUploadAudio,
+                            onToggleWifiOnly = onToggleAudioWifiOnly
+                        )
                     }
                 }
             }

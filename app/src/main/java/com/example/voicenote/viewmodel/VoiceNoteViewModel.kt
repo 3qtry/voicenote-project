@@ -31,9 +31,11 @@ import com.example.voicenote.llm.SummaryStyle
 import com.example.voicenote.service.RecordingService
 import com.example.voicenote.service.TranscriptionWorkItem
 import com.example.voicenote.shared.ServerInfoResponse
+import com.example.voicenote.shared.SessionDto
 import com.example.voicenote.shared.StorageUsageDto
 import com.example.voicenote.sync.AccountSessionState
 import com.example.voicenote.sync.AudioTransferState
+import com.example.voicenote.sync.LogoutLocalDataPolicy
 import com.example.voicenote.sync.SyncSettings
 import com.example.voicenote.sync.SyncState
 import com.example.voicenote.update.AppReleaseInfo
@@ -138,6 +140,18 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
     val storageUsage: StateFlow<StorageUsageDto?> = syncRepository.storageUsage
     val serverInfo: StateFlow<ServerInfoResponse?> = syncRepository.serverInfo
     val audioTransferStates: StateFlow<Map<String, AudioTransferState>> = transitAudioManager.transferStates
+
+    private val _accountBusy = MutableStateFlow(false)
+    val accountBusy: StateFlow<Boolean> = _accountBusy.asStateFlow()
+
+    private val _accountError = MutableStateFlow<String?>(null)
+    val accountError: StateFlow<String?> = _accountError.asStateFlow()
+
+    private val _accountSessions = MutableStateFlow<List<SessionDto>>(emptyList())
+    val accountSessions: StateFlow<List<SessionDto>> = _accountSessions.asStateFlow()
+
+    private val _isLoadingSessions = MutableStateFlow(false)
+    val isLoadingSessions: StateFlow<Boolean> = _isLoadingSessions.asStateFlow()
 
     private val audioTransferJobs = mutableMapOf<String, Job>()
 
@@ -268,12 +282,160 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
     fun openModelManager(initialTab: Int = 0) {
         modelManager.clearTransferError()
         llmModelManager.clearTransferError()
-        _modelManagerInitialTab.value = initialTab
+        _accountError.value = null
+        _modelManagerInitialTab.value = initialTab.coerceIn(0, 2)
         _showModelManager.value = true
+        if (initialTab == 2 && accountSession.value.isLoggedIn) {
+            refreshAccountDashboard()
+        }
     }
 
     fun closeModelManager() {
         _showModelManager.value = false
+    }
+
+    // Аккаунт и синхронизация
+    fun clearAccountError() {
+        _accountError.value = null
+    }
+
+    fun checkSyncServer(rawServerUrl: String) {
+        if (_accountBusy.value) return
+        viewModelScope.launch {
+            _accountBusy.value = true
+            _accountError.value = null
+            val res = syncRepository.fetchServerInfo(rawServerUrl)
+            res.fold(
+                onSuccess = { info ->
+                    val ttlDays = (info.audioTtlHours / 24L).coerceAtLeast(1L)
+                    _localUiMessages.tryEmit("Сервер доступен (v${info.serverVersion}, TTL аудио $ttlDays дн.)")
+                },
+                onFailure = { err ->
+                    _accountError.value = err.localizedMessage ?: "Не удалось подключиться к серверу"
+                }
+            )
+            _accountBusy.value = false
+        }
+    }
+
+    fun registerAccount(
+        rawServerUrl: String,
+        username: String,
+        password: String,
+        inviteCode: String?
+    ) {
+        if (_accountBusy.value) return
+        viewModelScope.launch {
+            _accountBusy.value = true
+            _accountError.value = null
+            val res = syncRepository.register(rawServerUrl, username, password, inviteCode)
+            res.fold(
+                onSuccess = { session ->
+                    _localUiMessages.tryEmit("Аккаунт @${session.username} создан и синхронизирован")
+                    refreshAccountSessions()
+                },
+                onFailure = { err ->
+                    _accountError.value = err.localizedMessage ?: "Ошибка регистрации"
+                }
+            )
+            _accountBusy.value = false
+        }
+    }
+
+    fun loginAccount(rawServerUrl: String, username: String, password: String) {
+        if (_accountBusy.value) return
+        viewModelScope.launch {
+            _accountBusy.value = true
+            _accountError.value = null
+            val res = syncRepository.login(rawServerUrl, username, password)
+            res.fold(
+                onSuccess = { session ->
+                    _localUiMessages.tryEmit("Вход выполнен: @${session.username}")
+                    refreshAccountSessions()
+                },
+                onFailure = { err ->
+                    _accountError.value = err.localizedMessage ?: "Не удалось войти"
+                }
+            )
+            _accountBusy.value = false
+        }
+    }
+
+    fun logoutAccount(policy: LogoutLocalDataPolicy) {
+        if (_accountBusy.value) return
+        viewModelScope.launch {
+            _accountBusy.value = true
+            _accountError.value = null
+            if (policy == LogoutLocalDataPolicy.CLEAR_LOCAL_ACCOUNT_DATA) {
+                audioPlayer.stop()
+                _selectedNoteId.value = null
+            }
+            val res = syncRepository.logout(policy)
+            res.fold(
+                onSuccess = {
+                    _accountSessions.value = emptyList()
+                    _localUiMessages.tryEmit("Выход из аккаунта выполнен")
+                },
+                onFailure = { err ->
+                    _accountError.value = err.localizedMessage ?: "Ошибка при выходе"
+                }
+            )
+            _accountBusy.value = false
+        }
+    }
+
+    fun syncNow() {
+        viewModelScope.launch {
+            _accountError.value = null
+            val res = syncRepository.syncNow()
+            res.fold(
+                onSuccess = { outcome ->
+                    syncRepository.refreshProfileUsage()
+                    val summary = when {
+                        outcome.pulledCount == 0 && outcome.pushedCount == 0 -> "Все заметки актуальны"
+                        else -> "Синхронизировано: получено ${outcome.pulledCount}, отправлено ${outcome.pushedCount}"
+                    }
+                    _localUiMessages.tryEmit(summary)
+                },
+                onFailure = { err ->
+                    _accountError.value = err.localizedMessage ?: "Ошибка синхронизации"
+                }
+            )
+        }
+    }
+
+    fun refreshAccountDashboard() {
+        viewModelScope.launch {
+            syncRepository.refreshProfileUsage()
+            refreshAccountSessions()
+        }
+    }
+
+    fun refreshAccountSessions() {
+        if (_isLoadingSessions.value || !accountSession.value.isLoggedIn) return
+        viewModelScope.launch {
+            _isLoadingSessions.value = true
+            syncRepository.fetchSessions().onSuccess { list ->
+                _accountSessions.value = list
+            }.onFailure { err ->
+                _accountError.value = err.localizedMessage ?: "Не удалось загрузить список устройств"
+            }
+            _isLoadingSessions.value = false
+        }
+    }
+
+    fun revokeAccountSession(sessionId: String) {
+        viewModelScope.launch {
+            syncRepository.revokeSession(sessionId).fold(
+                onSuccess = {
+                    _accountSessions.value = _accountSessions.value.filterNot { it.id == sessionId }
+                    _localUiMessages.tryEmit("Устройство отключено")
+                },
+                onFailure = { err ->
+                    _accountError.value = err.localizedMessage ?: "Не удалось отключить устройство"
+                }
+            )
+        }
     }
 
     // Модели LLM для создания конспектов (строго on-demand, не загружаются до нажатия «Создать конспект»)
