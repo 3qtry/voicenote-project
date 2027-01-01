@@ -14,6 +14,7 @@ import com.example.voicenote.server.storage.BlobStore
 import com.example.voicenote.server.storage.LocalDiskBlobStore
 import com.example.voicenote.shared.ApiErrorCodes
 import com.example.voicenote.shared.ApiErrorResponse
+import com.example.voicenote.shared.SyncProtocol
 import com.example.voicenote.shared.VoiceNoteJson
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -35,6 +36,7 @@ import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.plugins.ratelimit.RateLimit
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.request.path
 import io.ktor.server.response.respond
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.CancellationException
@@ -80,6 +82,7 @@ fun Application.configureVoiceNoteServer(
 
     install(CallLogging) {
         level = Level.INFO
+        filter { call -> call.request.path() != SyncProtocol.HEALTH }
     }
 
     install(ContentNegotiation) {

@@ -141,9 +141,18 @@ cmd_update() {
     fi
 
     if [[ "$use_prebuilt" == "true" ]]; then
+        if [[ -d "${PROJECT_DIR}/.git" ]]; then
+            echo "Обновляю скрипты и docker-compose.yml из Git..."
+            git -C "$PROJECT_DIR" pull --ff-only || true
+        fi
+        # Убираем временный override от ручной сборки, чтобы compose тянул образ из GHCR
+        if [[ -f "${SCRIPT_DIR}/docker-compose.override.yml" ]] && grep -q 'voicenote-server:local' "${SCRIPT_DIR}/docker-compose.override.yml" 2>/dev/null; then
+            rm -f "${SCRIPT_DIR}/docker-compose.override.yml"
+        fi
         echo "Скачиваю свежий готовый образ (без сборки на VPS)..."
         run_compose pull voicenote-server
         run_compose up -d --no-build
+        "${DOCKER_CMD[@]}" image prune -f >/dev/null 2>&1 || true
         cmd_status
         return 0
     fi

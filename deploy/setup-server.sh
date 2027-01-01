@@ -634,6 +634,10 @@ CLEANUP_INTERVAL_MINUTES=30
 EOF
     chmod 600 "$env_file"
     chmod +x "${deploy_dir}/setup-server.sh" "${deploy_dir}/manage-server.sh" 2>/dev/null || true
+    # Если переходим на готовый образ (GHCR) или сборку из docker-compose, убираем устаревший override
+    if [[ -f "${deploy_dir}/docker-compose.override.yml" ]] && grep -q 'voicenote-server:local' "${deploy_dir}/docker-compose.override.yml" 2>/dev/null; then
+        rm -f "${deploy_dir}/docker-compose.override.yml"
+    fi
     ok "Конфигурация записана в ${env_file} (права 600)"
 
     configure_firewall_if_ufw "$access_mode" "$bind_port"
