@@ -8,14 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -25,7 +22,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -52,10 +48,6 @@ fun AppUpdateDialog(
     onDismiss: () -> Unit
 ) {
     val isDownloading = downloadState is AppUpdateDownloadState.Downloading
-    val formattedNotes = remember(release.releaseNotes) {
-        AppUpdateManager.formatReleaseNotesForDisplay(release.releaseNotes)
-            .ifBlank { "Доступна новая версия приложения VoiceNote на GitHub." }
-    }
 
     Dialog(
         onDismissRequest = {
@@ -124,33 +116,39 @@ fun AppUpdateDialog(
                     }
                 }
 
-                // Список изменений из GitHub Release Notes
+                // Ссылка на список изменений на GitHub
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = if (isCompact) 240.dp else 280.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
                             .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Что нового:",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = formattedNotes,
+                            text = "Ознакомиться с изменениями можно по ссылке:",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        OutlinedButton(
+                            onClick = onOpenInBrowser,
+                            enabled = !isDownloading,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                        ) {
+                            Text(
+                                text = "Открыть релиз на GitHub",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -247,46 +245,29 @@ fun AppUpdateDialog(
                     is AppUpdateDownloadState.ReadyToInstall -> Unit
                 }
 
-                // Кнопки действий: Закрыть / Обновить
+                // Кнопки действий: Потом / Обновить
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
-                        onClick = onOpenInBrowser,
-                        enabled = !isDownloading,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        onClick = onDismiss,
+                        enabled = !isDownloading
                     ) {
-                        Text(
-                            text = "GitHub",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("Потом")
                     }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Button(
+                        onClick = onUpdateClick,
+                        enabled = !isDownloading
                     ) {
-                        TextButton(
-                            onClick = onDismiss,
-                            enabled = !isDownloading
-                        ) {
-                            Text("Закрыть")
-                        }
-                        Button(
-                            onClick = onUpdateClick,
-                            enabled = !isDownloading
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_ci_download),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Обновить")
-                        }
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_download),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Обновить")
                     }
                 }
             }
