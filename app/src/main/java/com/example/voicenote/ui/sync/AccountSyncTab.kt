@@ -293,12 +293,6 @@ fun AccountSyncTabContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF5DBE7E))
-                                    )
                                     Text(
                                         text = "Работает",
                                         style = MaterialTheme.typography.labelMedium,
@@ -312,12 +306,6 @@ fun AccountSyncTabContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.error)
-                                    )
                                     Text(
                                         text = "Не работает",
                                         style = MaterialTheme.typography.labelMedium,
