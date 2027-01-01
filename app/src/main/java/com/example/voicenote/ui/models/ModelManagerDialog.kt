@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,8 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -72,6 +78,8 @@ import com.example.voicenote.sync.AccountSessionState
 import com.example.voicenote.sync.LogoutLocalDataPolicy
 import com.example.voicenote.sync.SyncSettings
 import com.example.voicenote.sync.SyncState
+import com.example.voicenote.ui.components.FocusDismissHost
+import com.example.voicenote.ui.components.trackFocusInput
 import com.example.voicenote.ui.sync.AccountSyncTabContent
 import com.example.voicenote.update.AppReleaseInfo
 import com.example.voicenote.update.AppUpdateManager
@@ -191,15 +199,26 @@ fun ModelManagerDialog(
         onDismissRequest = { if (!isAnyBusy) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        val dialogFocusManager = LocalFocusManager.current
+        val dialogKeyboardController = LocalSoftwareKeyboardController.current
+
+        LaunchedEffect(selectedTab) {
+            dialogFocusManager.clearFocus(force = true)
+            dialogKeyboardController?.hide()
+        }
+
+        FocusDismissHost(
             modifier = Modifier
                 .fillMaxWidth(if (isCompact) 0.95f else 0.92f)
                 .widthIn(max = 760.dp)
-                .heightIn(max = 800.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+                .heightIn(max = 800.dp)
         ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -715,12 +734,23 @@ fun ModelManagerDialog(
                                     onValueChange = { customRepoInput = it },
                                     placeholder = { Text("автор/репозиторий (напр. Altushkins/GigaAM-v4-onnx)") },
                                     singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            dialogFocusManager.clearFocus(force = true)
+                                            dialogKeyboardController?.hide()
+                                        }
+                                    ),
                                     enabled = !isAsrBusy,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .trackFocusInput()
                                 )
                                 Button(
                                     onClick = {
                                         if (customRepoInput.isNotBlank()) {
+                                            dialogFocusManager.clearFocus(force = true)
+                                            dialogKeyboardController?.hide()
                                             onDownloadCustomRepo(customRepoInput)
                                         }
                                     },
@@ -746,12 +776,23 @@ fun ModelManagerDialog(
                                         onValueChange = { customRepoInput = it },
                                         placeholder = { Text("автор/репозиторий (например, Altushkins/GigaAM-v4-onnx)") },
                                         singleLine = true,
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(
+                                            onDone = {
+                                                dialogFocusManager.clearFocus(force = true)
+                                                dialogKeyboardController?.hide()
+                                            }
+                                        ),
                                         enabled = !isAsrBusy,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .trackFocusInput()
                                     )
                                     Button(
                                         onClick = {
                                             if (customRepoInput.isNotBlank()) {
+                                                dialogFocusManager.clearFocus(force = true)
+                                                dialogKeyboardController?.hide()
                                                 onDownloadCustomRepo(customRepoInput)
                                             }
                                         },
@@ -871,12 +912,23 @@ fun ModelManagerDialog(
                                     onValueChange = { customLlmRepoInput = it },
                                     placeholder = { Text("автор/репозиторий (напр. unsloth/Qwen3.5-2B-GGUF)") },
                                     singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            dialogFocusManager.clearFocus(force = true)
+                                            dialogKeyboardController?.hide()
+                                        }
+                                    ),
                                     enabled = !isLlmBusy,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .trackFocusInput()
                                 )
                                 Button(
                                     onClick = {
                                         if (customLlmRepoInput.isNotBlank()) {
+                                            dialogFocusManager.clearFocus(force = true)
+                                            dialogKeyboardController?.hide()
                                             onDownloadCustomLlmRepo(customLlmRepoInput)
                                         }
                                     },
@@ -902,12 +954,23 @@ fun ModelManagerDialog(
                                         onValueChange = { customLlmRepoInput = it },
                                         placeholder = { Text("автор/репозиторий (например, unsloth/Qwen3.5-2B-GGUF)") },
                                         singleLine = true,
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(
+                                            onDone = {
+                                                dialogFocusManager.clearFocus(force = true)
+                                                dialogKeyboardController?.hide()
+                                            }
+                                        ),
                                         enabled = !isLlmBusy,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .trackFocusInput()
                                     )
                                     Button(
                                         onClick = {
                                             if (customLlmRepoInput.isNotBlank()) {
+                                                dialogFocusManager.clearFocus(force = true)
+                                                dialogKeyboardController?.hide()
                                                 onDownloadCustomLlmRepo(customLlmRepoInput)
                                             }
                                         },
@@ -957,6 +1020,7 @@ fun ModelManagerDialog(
                         )
                     }
                 }
+            }
             }
         }
     }

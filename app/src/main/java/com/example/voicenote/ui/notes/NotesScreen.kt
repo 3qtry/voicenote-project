@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -66,8 +68,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -79,11 +84,13 @@ import com.example.voicenote.sync.AccountSessionState
 import com.example.voicenote.sync.SyncState
 import com.example.voicenote.ui.components.AudioWaveform
 import com.example.voicenote.ui.components.DeleteNoteConfirmDialog
+import com.example.voicenote.ui.components.FocusDismissHost
 import com.example.voicenote.ui.components.NoteActionType
 import com.example.voicenote.ui.components.NoteInfoModalDialog
 import com.example.voicenote.ui.components.NoteSingleFileExportKind
 import com.example.voicenote.ui.components.SaveNoteAsDialog
 import com.example.voicenote.ui.components.ShareNoteModalDialog
+import com.example.voicenote.ui.components.trackFocusInput
 import com.example.voicenote.ui.models.ModelManagerDialog
 import com.example.voicenote.ui.update.AppUpdateDialog
 import com.example.voicenote.update.AppUpdateDownloadState
@@ -490,14 +497,27 @@ fun NotesScreen(
         }
     }
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(showModelManager, selectedNoteId) {
+        if (showModelManager) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize()
     ) { paddingValues ->
-        BoxWithConstraints(
+        FocusDismissHost(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize()
+            ) {
             val isCompactWindow = maxWidth < 640.dp
             val sidebarWidth: Dp = if (maxWidth >= 900.dp) 350.dp else 305.dp
 
@@ -869,6 +889,7 @@ fun NotesScreen(
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -967,11 +988,21 @@ private fun NotesSidebarPane(
                 onClick = onOpenAccountTab
             )
 
+            val sidebarFocusManager = LocalFocusManager.current
+            val sidebarKeyboardController = LocalSoftwareKeyboardController.current
+
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchQueryChange,
                 placeholder = { Text("Поиск по конспектам...") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        sidebarFocusManager.clearFocus(force = true)
+                        sidebarKeyboardController?.hide()
+                    }
+                ),
                 leadingIcon = {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_ci_search),
@@ -992,7 +1023,9 @@ private fun NotesSidebarPane(
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .trackFocusInput()
             )
         }
 

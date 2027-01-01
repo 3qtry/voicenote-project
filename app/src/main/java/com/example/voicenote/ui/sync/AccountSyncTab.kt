@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -39,8 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -54,6 +58,7 @@ import com.example.voicenote.sync.AccountSessionState
 import com.example.voicenote.sync.LogoutLocalDataPolicy
 import com.example.voicenote.sync.SyncSettings
 import com.example.voicenote.sync.SyncState
+import com.example.voicenote.ui.components.trackFocusInput
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -92,6 +97,13 @@ fun AccountSyncTabContent(
     var passwordVisible by remember { mutableStateOf(false) }
     var isRegisterMode by rememberSaveable { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    val dismissFocus = {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
 
     LaunchedEffect(session.isLoggedIn) {
         if (session.isLoggedIn && sessions.isEmpty()) {
@@ -232,9 +244,17 @@ fun AccountSyncTabContent(
                         label = { Text("Адрес сервера (свой VPS или self-host)") },
                         placeholder = { Text("https://sync.example.com или http://192.168.1.10:8080") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { dismissFocus() }
+                        ),
                         enabled = !isBusy,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .trackFocusInput()
                     )
 
                     if (serverUrlInput.trim().startsWith("http://", ignoreCase = true)) {
@@ -316,8 +336,14 @@ fun AccountSyncTabContent(
                         label = { Text("Логин") },
                         placeholder = { Text("a-z, 0-9, ., _, - (от 3 символов)") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = { dismissFocus() }
+                        ),
                         enabled = !isBusy,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .trackFocusInput()
                     )
 
                     OutlinedTextField(
@@ -330,7 +356,13 @@ fun AccountSyncTabContent(
                         placeholder = { Text("Минимум 8 символов") },
                         singleLine = true,
                         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { dismissFocus() }
+                        ),
                         trailingIcon = {
                             IconButton(onClick = { passwordVisible = !passwordVisible }) {
                                 Icon(
@@ -343,7 +375,9 @@ fun AccountSyncTabContent(
                             }
                         },
                         enabled = !isBusy,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .trackFocusInput()
                     )
 
                     if (isRegisterMode && (serverInfo == null || serverInfo.inviteCodeRequired)) {
@@ -357,8 +391,14 @@ fun AccountSyncTabContent(
                                 )
                             },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = { dismissFocus() }
+                            ),
                             enabled = !isBusy,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .trackFocusInput()
                         )
                     }
 
