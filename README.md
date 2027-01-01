@@ -5,7 +5,7 @@
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 ![sherpa-onnx](https://img.shields.io/badge/ASR-sherpa--onnx%202.0.4-009688)
 ![llama.cpp](https://img.shields.io/badge/LLM-llama.cpp%20GGUF-1F2937)
-![Version](https://img.shields.io/badge/Version-1.6.0-0B7285)
+![Version](https://img.shields.io/badge/Version-1.6.5-0B7285)
 
 Офлайн Android-приложение для записи лекций, встреч и голосовых заметок с локальной расшифровкой речи (**sherpa-onnx + GigaAM-v4 + Silero VAD**) и автоматическим составлением структурированных конспектов на устройстве (**llama.cpp + Qwen3.5 GGUF / Vision**).
 
