@@ -631,7 +631,6 @@ fun NoteEditor(
                                 selected = activeTab == EditorViewTab.SUMMARY,
                                 iconRes = R.drawable.ic_ci_summary,
                                 label = "Конспект",
-                                hasContentDot = summaryState.isNotBlank() && activeTab != EditorViewTab.SUMMARY,
                                 isCompact = isCompactWindow,
                                 onClick = { activeTab = EditorViewTab.SUMMARY }
                             )
@@ -896,7 +895,6 @@ private fun EditorModeTabButton(
     selected: Boolean,
     iconRes: Int,
     label: String,
-    hasContentDot: Boolean = false,
     isCompact: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -930,15 +928,6 @@ private fun EditorModeTabButton(
             )
             Spacer(modifier = Modifier.width(iconSpacer))
             Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-            if (hasContentDot) {
-                Spacer(modifier = Modifier.width(4.dp))
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondary)
-                )
-            }
         }
     }
 }
