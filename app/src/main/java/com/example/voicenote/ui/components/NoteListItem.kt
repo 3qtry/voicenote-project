@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,9 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.example.voicenote.R
 import com.example.voicenote.data.NoteStatus
@@ -44,7 +48,10 @@ fun NoteListItem(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     var menuExpanded by remember(note.id) { mutableStateOf(false) }
+    var itemWidthPx by remember { mutableIntStateOf(0) }
+    val menuWidth = 200.dp
 
     val backgroundColor = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer
@@ -60,7 +67,11 @@ fun NoteListItem(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { itemWidthPx = it.width }
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -123,10 +134,16 @@ fun NoteListItem(
             }
         }
 
+        val menuOffsetX = with(density) {
+            (itemWidthPx.toDp() - menuWidth - 8.dp).coerceAtLeast(8.dp)
+        }
+
         NoteActionsDropdownMenu(
             expanded = menuExpanded,
             onDismiss = { menuExpanded = false },
-            onSelectAction = onNoteAction
+            onSelectAction = onNoteAction,
+            offset = DpOffset(x = menuOffsetX, y = (-4).dp),
+            menuWidth = menuWidth
         )
     }
 }

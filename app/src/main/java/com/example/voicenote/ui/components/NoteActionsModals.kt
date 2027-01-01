@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -89,14 +91,18 @@ enum class NoteSingleFileExportKind(
 fun NoteActionsDropdownMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
-    onSelectAction: (NoteActionType) -> Unit
+    onSelectAction: (NoteActionType) -> Unit,
+    offset: DpOffset = DpOffset.Zero,
+    menuWidth: Dp? = null
 ) {
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
+        offset = offset,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = if (menuWidth != null) Modifier.width(menuWidth) else Modifier
     ) {
         DropdownMenuItem(
             text = { Text("Сведения") },
