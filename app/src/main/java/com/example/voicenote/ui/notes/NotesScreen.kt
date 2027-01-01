@@ -15,6 +15,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,15 +35,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.voicenote.R
@@ -728,6 +738,8 @@ fun NotesScreen(
                         onImportAudio = launchAudioPicker,
                         onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
                         onOpenAccountTab = { viewModel.openModelManager(initialTab = 2) },
+                        onOpenSettingsTab = { viewModel.openModelManager(initialTab = 3) },
+                        onSyncNow = { viewModel.syncNow() },
                         onStartOrStopRecording = requestStartOrStopRecording,
                         onTogglePauseRecording = { viewModel.togglePauseRecording() },
                         onCancelTranscription = { viewModel.cancelTranscription() },
@@ -817,6 +829,8 @@ fun NotesScreen(
                                 onImportAudio = launchAudioPicker,
                                 onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
                                 onOpenAccountTab = { viewModel.openModelManager(initialTab = 2) },
+                                onOpenSettingsTab = { viewModel.openModelManager(initialTab = 3) },
+                                onSyncNow = { viewModel.syncNow() },
                                 onStartOrStopRecording = requestStartOrStopRecording,
                                 onTogglePauseRecording = { viewModel.togglePauseRecording() },
                                 onCancelTranscription = { viewModel.cancelTranscription() },
@@ -919,11 +933,25 @@ private fun NotesSidebarPane(
     onImportAudio: () -> Unit,
     onOpenModelManager: () -> Unit,
     onOpenAccountTab: () -> Unit,
+    onOpenSettingsTab: () -> Unit,
+    onSyncNow: () -> Unit,
     onStartOrStopRecording: () -> Unit,
     onTogglePauseRecording: () -> Unit,
     onCancelTranscription: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var isSearchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
+    var isAddExpanded by rememberSaveable { mutableStateOf(false) }
+    var accountMenuExpanded by remember { mutableStateOf(false) }
+    val sidebarFocusManager = LocalFocusManager.current
+    val sidebarKeyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
+            isAddExpanded = false
+        }
+    }
+
     Column(
         modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
     ) {
@@ -931,8 +959,7 @@ private fun NotesSidebarPane(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -945,88 +972,174 @@ private fun NotesSidebarPane(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = onImportAudio,
-                        enabled = !isRecording,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_ci_import),
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Импорт", style = MaterialTheme.typography.labelMedium)
-                    }
-                    OutlinedButton(
-                        onClick = onCreateEmptyNote,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_ci_add),
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Текст", style = MaterialTheme.typography.labelMedium)
-                    }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SidebarHeaderIconButton(
+                        iconRes = R.drawable.ic_ci_search,
+                        contentDescription = if (isSearchExpanded) "Скрыть поиск" else "Поиск по заметкам",
+                        isActive = isSearchExpanded,
+                        hasAccentIndicator = !isSearchExpanded && searchQuery.isNotBlank(),
+                        onClick = {
+                            if (isSearchExpanded) {
+                                isSearchExpanded = false
+                                sidebarFocusManager.clearFocus(force = true)
+                                sidebarKeyboardController?.hide()
+                            } else {
+                                isSearchExpanded = true
+                                isAddExpanded = false
+                            }
+                        }
+                    )
+
+                    SidebarHeaderIconButton(
+                        iconRes = R.drawable.ic_ci_add,
+                        contentDescription = if (isAddExpanded) "Скрыть добавление" else "Импорт или новая заметка",
+                        isActive = isAddExpanded,
+                        onClick = {
+                            if (isAddExpanded) {
+                                isAddExpanded = false
+                            } else {
+                                isAddExpanded = true
+                                if (isSearchExpanded) {
+                                    isSearchExpanded = false
+                                    sidebarFocusManager.clearFocus(force = true)
+                                    sidebarKeyboardController?.hide()
+                                }
+                            }
+                        }
+                    )
+
+                    SidebarAccountMenuButton(
+                        expanded = accountMenuExpanded,
+                        engineState = engineState,
+                        hasUpdates = hasModelUpdates,
+                        accountSession = accountSession,
+                        syncState = syncState,
+                        onToggleMenu = {
+                            sidebarFocusManager.clearFocus(force = true)
+                            sidebarKeyboardController?.hide()
+                            accountMenuExpanded = !accountMenuExpanded
+                        },
+                        onDismissMenu = { accountMenuExpanded = false },
+                        onOpenAccountTab = onOpenAccountTab,
+                        onOpenModelManager = onOpenModelManager,
+                        onOpenSettingsTab = onOpenSettingsTab,
+                        onSyncNow = onSyncNow
+                    )
                 }
             }
 
-            ModelStatusChip(
-                engineState = engineState,
-                hasModelUpdates = hasModelUpdates,
-                onClick = onOpenModelManager
-            )
-
-            AccountStatusChip(
-                session = accountSession,
-                syncState = syncState,
-                onClick = onOpenAccountTab
-            )
-
-            val sidebarFocusManager = LocalFocusManager.current
-            val sidebarKeyboardController = LocalSoftwareKeyboardController.current
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = { Text("Поиск по конспектам...") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        sidebarFocusManager.clearFocus(force = true)
-                        sidebarKeyboardController?.hide()
-                    }
-                ),
-                leadingIcon = {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_ci_search),
-                        contentDescription = "Поиск",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
+            AnimatedVisibility(
+                visible = isSearchExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = { Text("Поиск по заметкам...") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                sidebarFocusManager.clearFocus(force = true)
+                                sidebarKeyboardController?.hide()
+                            }
+                        ),
+                        leadingIcon = {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_ci_close),
-                                contentDescription = "Очистить поиск",
+                                painter = painterResource(id = R.drawable.ic_ci_search),
+                                contentDescription = "Поиск",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchQueryChange("") }) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_ci_close),
+                                        contentDescription = "Очистить поиск",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .trackFocusInput()
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isAddExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                isAddExpanded = false
+                                onImportAudio()
+                            },
+                            enabled = !isRecording,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_import),
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Импорт аудио",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                isAddExpanded = false
+                                onCreateEmptyNote()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_ci_add),
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Новая заметка",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .trackFocusInput()
-            )
+                }
+            }
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -1260,179 +1373,346 @@ private fun CompactLiveRecordingStrip(
 }
 
 @Composable
-private fun AccountStatusChip(
-    session: AccountSessionState,
-    syncState: SyncState,
+private fun SidebarHeaderIconButton(
+    iconRes: Int,
+    contentDescription: String,
+    isActive: Boolean,
+    hasAccentIndicator: Boolean = false,
     onClick: () -> Unit
 ) {
-    val (dotColor, label, containerColor) = when {
-        session.requiresReauth -> Triple(
-            MaterialTheme.colorScheme.error,
-            "Аккаунт: требуется повторный вход",
-            MaterialTheme.colorScheme.errorContainer
-        )
-        !session.isLoggedIn -> Triple(
-            MaterialTheme.colorScheme.outline,
-            "Офлайн • Подключить аккаунт и синк",
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-        )
-        syncState is SyncState.Syncing -> Triple(
-            MaterialTheme.colorScheme.primary,
-            "@${session.username.orEmpty()} • Синхронизация...",
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-        )
-        syncState is SyncState.Error -> Triple(
-            MaterialTheme.colorScheme.error,
-            "@${session.username.orEmpty()} • Ошибка синка",
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
-        )
-        else -> Triple(
-            Color(0xFF5DBE7E),
-            "@${session.username.orEmpty()} • Синхронизировано",
-            MaterialTheme.colorScheme.surfaceVariant
-        )
+    val bgColor = when {
+        isActive -> MaterialTheme.colorScheme.primary
+        hasAccentIndicator -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    }
+    val borderColor = when {
+        isActive -> MaterialTheme.colorScheme.primary
+        hasAccentIndicator -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.outline
+    }
+    val iconTint = when {
+        isActive -> MaterialTheme.colorScheme.onPrimary
+        hasAccentIndicator -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = containerColor,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { onClick() }
-    ) {
-        Row(
+    Box {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = bgColor,
+            border = BorderStroke(1.dp, borderColor),
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onClick)
         ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = contentDescription,
+                    tint = iconTint,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+        }
+        if (hasAccentIndicator) {
             Box(
                 modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 2.dp, y = (-2).dp)
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(dotColor)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(
-                painter = painterResource(id = R.drawable.ic_ci_reload),
-                contentDescription = "Настройки синхронизации",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp)
+                    .background(MaterialTheme.colorScheme.secondary)
+                    .border(1.2.dp, MaterialTheme.colorScheme.surface, CircleShape)
             )
         }
     }
 }
 
 @Composable
-private fun ModelStatusChip(
+private fun SidebarAccountMenuButton(
+    expanded: Boolean,
     engineState: EngineState,
-    hasModelUpdates: Boolean,
-    onClick: () -> Unit
+    hasUpdates: Boolean,
+    accountSession: AccountSessionState,
+    syncState: SyncState,
+    onToggleMenu: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onOpenAccountTab: () -> Unit,
+    onOpenModelManager: () -> Unit,
+    onOpenSettingsTab: () -> Unit,
+    onSyncNow: () -> Unit
 ) {
-    val (dotColor, label, containerColor) = when (engineState) {
-        is EngineState.Ready -> Triple(
-            Color(0xFF5DBE7E),
-            "Модель: ${engineState.model.displayName}",
-            MaterialTheme.colorScheme.surfaceVariant
-        )
-        is EngineState.Loading -> Triple(
-            Color(0xFFE0B458),
-            "Загрузка: ${engineState.modelName}...",
-            MaterialTheme.colorScheme.primaryContainer
-        )
-        is EngineState.NoModel -> Triple(
-            Color(0xFFE08C58),
-            "Модель не установлена (нажмите для выбора)",
-            MaterialTheme.colorScheme.primaryContainer
-        )
-        is EngineState.Error -> Triple(
-            MaterialTheme.colorScheme.error,
-            "Ошибка модели (открыть менеджер)",
-            MaterialTheme.colorScheme.errorContainer
-        )
+    val (accountDotColor, accountSubtitle) = when {
+        accountSession.requiresReauth -> MaterialTheme.colorScheme.error to "Требуется повторный вход"
+        !accountSession.isLoggedIn -> MaterialTheme.colorScheme.outline to "Офлайн • Подключить"
+        syncState is SyncState.Syncing -> MaterialTheme.colorScheme.primary to "@${accountSession.username.orEmpty()} • Синк..."
+        syncState is SyncState.Error -> MaterialTheme.colorScheme.error to "@${accountSession.username.orEmpty()} • Ошибка"
+        else -> Color(0xFF5DBE7E) to "@${accountSession.username.orEmpty()} • Синхронизировано"
     }
 
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = containerColor,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { onClick() }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
+    val (modelDotColor, modelSubtitle) = when (engineState) {
+        is EngineState.Ready -> Color(0xFF5DBE7E) to engineState.model.displayName
+        is EngineState.Loading -> Color(0xFFE0B458) to "Загрузка: ${engineState.modelName}..."
+        is EngineState.NoModel -> Color(0xFFE08C58) to "Модель не установлена"
+        is EngineState.Error -> MaterialTheme.colorScheme.error to "Ошибка модели"
+    }
 
-            // Шестерёнка настроек с бейджем уведомления «!» при наличии обновления модели
-            Box(
-                modifier = Modifier.size(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
+    val buttonStatusDot: Color? = when {
+        accountSession.requiresReauth || syncState is SyncState.Error || engineState is EngineState.Error ->
+            MaterialTheme.colorScheme.error
+        syncState is SyncState.Syncing -> MaterialTheme.colorScheme.primary
+        accountSession.isLoggedIn -> Color(0xFF5DBE7E)
+        engineState is EngineState.NoModel -> Color(0xFFE08C58)
+        else -> null
+    }
+
+    Box {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = if (expanded) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            },
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+            ),
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onToggleMenu)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_ci_settings),
-                    contentDescription = "Настроить модель",
-                    tint = MaterialTheme.colorScheme.primary,
+                    painter = painterResource(id = R.drawable.ic_ci_user),
+                    contentDescription = "Аккаунт, модели и настройки",
+                    tint = if (expanded) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     modifier = Modifier.size(18.dp)
                 )
-                if (hasModelUpdates) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(13.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFE26D4B))
-                            .border(1.2.dp, containerColor, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val cx = size.width / 2f
-                            // Верхний штрих восклицательного знака
-                            drawLine(
-                                color = Color.White,
-                                start = Offset(cx, size.height * 0.24f),
-                                end = Offset(cx, size.height * 0.56f),
-                                strokeWidth = size.width * 0.16f,
-                                cap = StrokeCap.Round
+            }
+        }
+
+        if (buttonStatusDot != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 2.dp, y = 2.dp)
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(buttonStatusDot)
+                    .border(1.4.dp, MaterialTheme.colorScheme.surface, CircleShape)
+            )
+        }
+
+        if (hasUpdates) {
+            UpdateAlertBadge(
+                borderColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 3.dp, y = (-3).dp)
+                    .size(14.dp)
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismissMenu,
+            offset = DpOffset(0.dp, 4.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.widthIn(min = 232.dp, max = 276.dp)
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Аккаунт",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(accountDotColor)
                             )
-                            // Нижняя точка восклицательного знака
-                            drawCircle(
-                                color = Color.White,
-                                radius = size.width * 0.085f,
-                                center = Offset(cx, size.height * 0.76f)
+                            Text(
+                                text = accountSubtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+                },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_user),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = {
+                    onDismissMenu()
+                    onOpenAccountTab()
                 }
+            )
+
+            DropdownMenuItem(
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Модели",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(modelDotColor)
+                            )
+                            Text(
+                                text = modelSubtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_mic),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = if (hasUpdates) {
+                    {
+                        UpdateAlertBadge(
+                            borderColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else null,
+                onClick = {
+                    onDismissMenu()
+                    onOpenModelManager()
+                }
+            )
+
+            DropdownMenuItem(
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Настройки",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Производительность и запись",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_ci_settings),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = {
+                    onDismissMenu()
+                    onOpenSettingsTab()
+                }
+            )
+
+            if (accountSession.isLoggedIn) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (syncState is SyncState.Syncing) "Синхронизация..." else "Синхронизировать",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_ci_reload),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    enabled = syncState !is SyncState.Syncing,
+                    onClick = {
+                        onDismissMenu()
+                        onSyncNow()
+                    }
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun UpdateAlertBadge(
+    borderColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color(0xFFE26D4B))
+            .border(1.2.dp, borderColor, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            drawLine(
+                color = Color.White,
+                start = Offset(cx, size.height * 0.24f),
+                end = Offset(cx, size.height * 0.56f),
+                strokeWidth = size.width * 0.16f,
+                cap = StrokeCap.Round
+            )
+            drawCircle(
+                color = Color.White,
+                radius = size.width * 0.085f,
+                center = Offset(cx, size.height * 0.76f)
+            )
         }
     }
 }

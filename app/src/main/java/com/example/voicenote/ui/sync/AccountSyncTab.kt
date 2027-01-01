@@ -27,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,7 +55,6 @@ import com.example.voicenote.shared.SessionDto
 import com.example.voicenote.shared.StorageUsageDto
 import com.example.voicenote.sync.AccountSessionState
 import com.example.voicenote.sync.LogoutLocalDataPolicy
-import com.example.voicenote.sync.SyncSettings
 import com.example.voicenote.sync.SyncState
 import com.example.voicenote.ui.components.trackFocusInput
 import java.text.SimpleDateFormat
@@ -67,7 +65,6 @@ import java.util.Locale
 @Composable
 fun AccountSyncTabContent(
     session: AccountSessionState,
-    syncSettings: SyncSettings,
     syncState: SyncState,
     storageUsage: StorageUsageDto?,
     serverInfo: ServerInfoResponse?,
@@ -83,10 +80,7 @@ fun AccountSyncTabContent(
     onSyncNow: () -> Unit,
     onRefreshSessions: () -> Unit,
     onRevokeSession: (sessionId: String) -> Unit,
-    onLogout: (LogoutLocalDataPolicy) -> Unit,
-    onToggleAutoTranscribe: (Boolean) -> Unit,
-    onToggleAutoUploadAudio: (Boolean) -> Unit,
-    onToggleWifiOnly: (Boolean) -> Unit
+    onLogout: (LogoutLocalDataPolicy) -> Unit
 ) {
     var serverUrlInput by rememberSaveable(session.serverUrl) {
         mutableStateOf(session.serverUrl.ifBlank { "https://" })
@@ -548,48 +542,6 @@ fun AccountSyncTabContent(
             }
         }
 
-        // Настройки записи и передачи аудио
-        AccountSectionTitle("Запись и передача аудио")
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SyncToggleRow(
-                    title = "Автоматическая расшифровка при записи",
-                    subtitle = "Если выключить, телефон просто запишет аудио без нагрузки на CPU и без ASR-модели — удобно для передачи на планшет или ПК.",
-                    checked = syncSettings.autoTranscribeAfterRecording,
-                    onCheckedChange = onToggleAutoTranscribe
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-
-                SyncToggleRow(
-                    title = "Авто-отправка нерасшифрованных записей",
-                    subtitle = "После записи без расшифровки автоматически сжимать аудио (.m4a) и отправлять в транзитный буфер.",
-                    checked = syncSettings.autoUploadUntranscribedAudio,
-                    enabled = session.isLoggedIn,
-                    onCheckedChange = onToggleAutoUploadAudio
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-
-                SyncToggleRow(
-                    title = "Авто-выгрузка аудио только по Wi-Fi",
-                    subtitle = "Фоновая отправка сжатого аудио ждёт подключения к Wi-Fi, чтобы не тратить мобильный трафик.",
-                    checked = syncSettings.audioSyncWifiOnly,
-                    enabled = session.isLoggedIn,
-                    onCheckedChange = onToggleWifiOnly
-                )
-            }
-        }
-
         if (session.isLoggedIn) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -683,41 +635,4 @@ private fun AccountSectionTitle(text: String) {
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurface
     )
-}
-
-@Composable
-private fun SyncToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.6f)
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = onCheckedChange
-        )
-    }
 }

@@ -283,7 +283,7 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
         modelManager.clearTransferError()
         llmModelManager.clearTransferError()
         _accountError.value = null
-        _modelManagerInitialTab.value = initialTab.coerceIn(0, 2)
+        _modelManagerInitialTab.value = initialTab.coerceIn(0, 3)
         _showModelManager.value = true
         if (initialTab == 2 && accountSession.value.isLoggedIn) {
             refreshAccountDashboard()

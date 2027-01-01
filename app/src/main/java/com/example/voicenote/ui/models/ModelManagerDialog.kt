@@ -146,7 +146,7 @@ fun ModelManagerDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var customRepoInput by remember { mutableStateOf("") }
     var customLlmRepoInput by remember { mutableStateOf("") }
     var ignoringBatteryOpt by remember {
@@ -226,6 +226,7 @@ fun ModelManagerDialog(
             ) {
                 val checkSubtitle = remember(selectedTab, lastUpdateCheckMs, isCheckingUpdates, accountSession.isLoggedIn, accountSession.username) {
                     when (selectedTab) {
+                        3 -> "Производительность, экран и параметры записи"
                         2 -> if (accountSession.isLoggedIn) {
                             "Аккаунт @${accountSession.username.orEmpty()} • Синхронизация текстов и транзитное аудио"
                         } else {
@@ -254,7 +255,7 @@ fun ModelManagerDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Модели и аккаунт",
+                                text = "Настройки и модели",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -308,7 +309,7 @@ fun ModelManagerDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Модели и аккаунт",
+                                text = "Настройки и модели",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -372,85 +373,68 @@ fun ModelManagerDialog(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                // Переключатель вкладок: Речь (ASR), Конспект (LLM) и Аккаунт
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
-                ) {
-                    val asrTabLabel = if (isCompact) {
-                        "Речь (${installedModels.size})"
-                    } else {
-                        "Речь (ASR) • ${installedModels.size}"
-                    }
-                    val llmTabLabel = if (isCompact) {
-                        "LLM (${installedLlmModels.size})"
-                    } else {
-                        "Конспект (LLM) • ${installedLlmModels.size}"
-                    }
-                    val accountTabLabel = if (isCompact) {
-                        if (accountSession.isLoggedIn) "Синк ✓" else "Аккаунт"
-                    } else {
-                        if (accountSession.isLoggedIn) "Аккаунт • @${accountSession.username.orEmpty()}" else "Аккаунт и синк"
-                    }
-                    val tabPadding = PaddingValues(
-                        horizontal = if (isCompact) 6.dp else 12.dp,
-                        vertical = 6.dp
-                    )
-                    val tabTextStyle = if (isCompact) {
-                        MaterialTheme.typography.labelSmall
-                    } else {
-                        MaterialTheme.typography.labelMedium
-                    }
+                // Переключатель вкладок: Речь (ASR), Конспект (LLM), Аккаунт и Настройки
+                val asrTabLabel = if (isCompact) {
+                    "Речь (${installedModels.size})"
+                } else {
+                    "Речь • ${installedModels.size}"
+                }
+                val llmTabLabel = if (isCompact) {
+                    "LLM (${installedLlmModels.size})"
+                } else {
+                    "LLM • ${installedLlmModels.size}"
+                }
+                val accountTabLabel = if (isCompact) {
+                    if (accountSession.isLoggedIn) "Аккаунт ✓" else "Аккаунт"
+                } else {
+                    if (accountSession.isLoggedIn) "@${accountSession.username.orEmpty()}" else "Аккаунт"
+                }
+                val settingsTabLabel = "Настройки"
 
-                    val tabs = listOf(
-                        Triple(0, R.drawable.ic_ci_mic, asrTabLabel),
-                        Triple(1, R.drawable.ic_ci_book, llmTabLabel),
-                        Triple(2, R.drawable.ic_ci_settings, accountTabLabel)
-                    )
-                    tabs.forEach { (idx, iconRes, label) ->
-                        val isSelected = selectedTab == idx
-                        if (isSelected) {
-                            Button(
-                                onClick = { selectedTab = idx },
-                                contentPadding = tabPadding,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(36.dp)
+                val tabs = listOf(
+                    Triple(0, R.drawable.ic_ci_mic, asrTabLabel),
+                    Triple(1, R.drawable.ic_ci_book, llmTabLabel),
+                    Triple(2, R.drawable.ic_ci_user, accountTabLabel),
+                    Triple(3, R.drawable.ic_ci_settings, settingsTabLabel)
+                )
+
+                if (isCompact) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        tabs.chunked(2).forEach { rowTabs ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    painter = painterResource(id = iconRes),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(if (isCompact) 4.dp else 6.dp))
-                                Text(
-                                    text = label,
-                                    style = tabTextStyle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                rowTabs.forEach { (idx, iconRes, label) ->
+                                    DialogTabButton(
+                                        selected = selectedTab == idx,
+                                        iconRes = iconRes,
+                                        label = label,
+                                        isCompact = true,
+                                        onClick = { selectedTab = idx },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
-                        } else {
-                            OutlinedButton(
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        tabs.forEach { (idx, iconRes, label) ->
+                            DialogTabButton(
+                                selected = selectedTab == idx,
+                                iconRes = iconRes,
+                                label = label,
+                                isCompact = false,
                                 onClick = { selectedTab = idx },
-                                contentPadding = tabPadding,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(36.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = iconRes),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(if (isCompact) 4.dp else 6.dp))
-                                Text(
-                                    text = label,
-                                    style = tabTextStyle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -509,119 +493,6 @@ fun ModelManagerDialog(
                                     onUpdate = { onUpdateInstalledModel(model) },
                                     onDelete = { onDeleteModel(model.id) }
                                 )
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-                        SectionHeader("Производительность")
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Исключение из оптимизации батареи",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = if (ignoringBatteryOpt) {
-                                                "Разрешено: расход заряда не оптимизируется."
-                                            } else {
-                                                "Снижает замедление CPU в фоне и при выключенном экране."
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(if (isCompact) 8.dp else 12.dp))
-                                    if (ignoringBatteryOpt) {
-                                        Surface(
-                                            shape = RoundedCornerShape(20.dp),
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                            modifier = Modifier.height(34.dp)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(horizontal = 12.dp)
-                                            ) {
-                                                Icon(
-                                                    painter = painterResource(id = R.drawable.ic_ci_check),
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.secondary,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(5.dp))
-                                                Text(
-                                                    text = "Включено",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.secondary
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        OutlinedButton(
-                                            onClick = {
-                                                val intent = Intent(
-                                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                                    Uri.parse("package:${context.packageName}")
-                                                )
-                                                runCatching {
-                                                    batteryOptLauncher.launch(intent)
-                                                }.onFailure {
-                                                    runCatching {
-                                                        batteryOptLauncher.launch(
-                                                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                            modifier = Modifier.height(34.dp)
-                                        ) {
-                                            Text("Разрешить", style = MaterialTheme.typography.labelMedium)
-                                        }
-                                    }
-                                }
-
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Не гасить экран при расшифровке и конспекте",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "Удерживает приложение в активном режиме.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Switch(
-                                        checked = keepScreenOnTranscribing,
-                                        onCheckedChange = onToggleKeepScreenOn
-                                    )
-                                }
                             }
                         }
 
@@ -1001,7 +872,7 @@ fun ModelManagerDialog(
                             }
                         }
                     }
-                } else {
+                } else if (selectedTab == 2) {
                     Column(
                         modifier = Modifier
                             .weight(1f, fill = false)
@@ -1010,7 +881,6 @@ fun ModelManagerDialog(
                     ) {
                         AccountSyncTabContent(
                             session = accountSession,
-                            syncSettings = syncSettings,
                             syncState = syncState,
                             storageUsage = storageUsage,
                             serverInfo = serverInfo,
@@ -1026,11 +896,156 @@ fun ModelManagerDialog(
                             onSyncNow = onSyncNow,
                             onRefreshSessions = onRefreshAccountSessions,
                             onRevokeSession = onRevokeAccountSession,
-                            onLogout = onLogoutAccount,
-                            onToggleAutoTranscribe = onToggleAutoTranscribe,
-                            onToggleAutoUploadAudio = onToggleAutoUploadAudio,
-                            onToggleWifiOnly = onToggleAudioWifiOnly
+                            onLogout = onLogoutAccount
                         )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        SectionHeader("Производительность")
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Исключение из оптимизации батареи",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = if (ignoringBatteryOpt) {
+                                                "Разрешено: расход заряда не оптимизируется."
+                                            } else {
+                                                "Снижает замедление CPU в фоне и при выключенном экране."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(if (isCompact) 8.dp else 12.dp))
+                                    if (ignoringBatteryOpt) {
+                                        Surface(
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(id = R.drawable.ic_ci_check),
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.secondary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    text = "Включено",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.secondary
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val intent = Intent(
+                                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                                    Uri.parse("package:${context.packageName}")
+                                                )
+                                                runCatching {
+                                                    batteryOptLauncher.launch(intent)
+                                                }.onFailure {
+                                                    runCatching {
+                                                        batteryOptLauncher.launch(
+                                                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Text("Разрешить", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                                SettingsToggleRow(
+                                    title = "Не гасить экран при расшифровке и конспекте",
+                                    subtitle = "Удерживает приложение в активном режиме.",
+                                    checked = keepScreenOnTranscribing,
+                                    onCheckedChange = onToggleKeepScreenOn
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                        SectionHeader("Запись и передача аудио")
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                SettingsToggleRow(
+                                    title = "Автоматическая расшифровка при записи",
+                                    subtitle = "Если выключить, устройство просто запишет аудио без нагрузки на CPU и без ASR-модели — удобно для передачи на планшет или ПК.",
+                                    checked = syncSettings.autoTranscribeAfterRecording,
+                                    onCheckedChange = onToggleAutoTranscribe
+                                )
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                                SettingsToggleRow(
+                                    title = "Авто-отправка нерасшифрованных записей",
+                                    subtitle = if (accountSession.isLoggedIn) {
+                                        "После записи без расшифровки автоматически сжимать аудио (.m4a) и отправлять в транзитный буфер."
+                                    } else {
+                                        "Доступно после входа в аккаунт. Автоматически сжимает и отправляет аудио (.m4a) в транзитный буфер."
+                                    },
+                                    checked = syncSettings.autoUploadUntranscribedAudio,
+                                    enabled = accountSession.isLoggedIn,
+                                    onCheckedChange = onToggleAutoUploadAudio
+                                )
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                                SettingsToggleRow(
+                                    title = "Авто-выгрузка аудио только по Wi-Fi",
+                                    subtitle = "Фоновая отправка сжатого аудио ждёт подключения к Wi-Fi, чтобы не тратить мобильный трафик.",
+                                    checked = syncSettings.audioSyncWifiOnly,
+                                    enabled = accountSession.isLoggedIn,
+                                    onCheckedChange = onToggleAudioWifiOnly
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2132,6 +2147,105 @@ private fun LlmPresetCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DialogTabButton(
+    selected: Boolean,
+    iconRes: Int,
+    label: String,
+    isCompact: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tabPadding = PaddingValues(
+        horizontal = if (isCompact) 8.dp else 10.dp,
+        vertical = 6.dp
+    )
+    val tabTextStyle = if (isCompact) {
+        MaterialTheme.typography.labelSmall
+    } else {
+        MaterialTheme.typography.labelMedium
+    }
+    val height = if (isCompact) 34.dp else 36.dp
+
+    if (selected) {
+        Button(
+            onClick = onClick,
+            contentPadding = tabPadding,
+            modifier = modifier.height(height)
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
+            Text(
+                text = label,
+                style = tabTextStyle,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            contentPadding = tabPadding,
+            modifier = modifier.height(height)
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(if (isCompact) 5.dp else 6.dp))
+            Text(
+                text = label,
+                style = tabTextStyle,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.6f)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange
+        )
     }
 }
 
