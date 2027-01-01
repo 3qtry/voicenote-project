@@ -158,6 +158,7 @@ fun NotesScreen(
     val syncState by viewModel.syncState.collectAsState()
     val storageUsage by viewModel.storageUsage.collectAsState()
     val serverInfo by viewModel.serverInfo.collectAsState()
+    val serverCheckStatus by viewModel.serverCheckStatus.collectAsState()
     val accountSessions by viewModel.accountSessions.collectAsState()
     val accountBusy by viewModel.accountBusy.collectAsState()
     val isLoadingSessions by viewModel.isLoadingSessions.collectAsState()
@@ -570,11 +571,13 @@ fun NotesScreen(
                     syncState = syncState,
                     storageUsage = storageUsage,
                     serverInfo = serverInfo,
+                    serverCheckStatus = serverCheckStatus,
                     accountSessions = accountSessions,
                     accountBusy = accountBusy,
                     isLoadingSessions = isLoadingSessions,
                     accountError = accountError,
                     onClearAccountError = { viewModel.clearAccountError() },
+                    onResetServerCheckStatus = { viewModel.resetServerCheckStatus() },
                     onCheckSyncServer = { viewModel.checkSyncServer(it) },
                     onLoginAccount = { url, user, pass -> viewModel.loginAccount(url, user, pass) },
                     onRegisterAccount = { url, user, pass, invite ->

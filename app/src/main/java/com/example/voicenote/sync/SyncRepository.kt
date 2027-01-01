@@ -53,6 +53,12 @@ sealed interface SyncState {
     data class Error(val message: String, val requiresReauth: Boolean = false) : SyncState
 }
 
+enum class ServerCheckStatus {
+    NONE,
+    AVAILABLE,
+    UNAVAILABLE
+}
+
 enum class LogoutLocalDataPolicy {
     KEEP_LOCALLY,
     CLEAR_LOCAL_ACCOUNT_DATA
@@ -87,16 +93,30 @@ class SyncRepository(
     private val _serverInfo = MutableStateFlow<ServerInfoResponse?>(null)
     val serverInfo: StateFlow<ServerInfoResponse?> = _serverInfo.asStateFlow()
 
+    private val _serverCheckStatus = MutableStateFlow(ServerCheckStatus.NONE)
+    val serverCheckStatus: StateFlow<ServerCheckStatus> = _serverCheckStatus.asStateFlow()
+
+    fun clearServerCheckStatus() {
+        _serverCheckStatus.value = ServerCheckStatus.NONE
+    }
+
     suspend fun fetchServerInfo(rawServerUrl: String): Result<ServerInfoResponse> {
+        _serverCheckStatus.value = ServerCheckStatus.NONE
         val (normalized, err) = AuthValidation.validateServerUrl(rawServerUrl)
         if (normalized == null) {
+            _serverInfo.value = null
+            _serverCheckStatus.value = ServerCheckStatus.UNAVAILABLE
             return Result.failure(IllegalArgumentException(describeValidationError(err)))
         }
         return runCatching {
             val info = apiClient.getServerInfo(normalized)
             accountStore.saveServerUrl(normalized)
             _serverInfo.value = info
+            _serverCheckStatus.value = ServerCheckStatus.AVAILABLE
             info
+        }.onFailure {
+            _serverInfo.value = null
+            _serverCheckStatus.value = ServerCheckStatus.UNAVAILABLE
         }
     }
 

@@ -76,6 +76,7 @@ import com.example.voicenote.shared.SessionDto
 import com.example.voicenote.shared.StorageUsageDto
 import com.example.voicenote.sync.AccountSessionState
 import com.example.voicenote.sync.LogoutLocalDataPolicy
+import com.example.voicenote.sync.ServerCheckStatus
 import com.example.voicenote.sync.SyncSettings
 import com.example.voicenote.sync.SyncState
 import com.example.voicenote.ui.components.FocusDismissHost
@@ -128,11 +129,13 @@ fun ModelManagerDialog(
     syncState: SyncState = SyncState.Idle,
     storageUsage: StorageUsageDto? = null,
     serverInfo: ServerInfoResponse? = null,
+    serverCheckStatus: ServerCheckStatus = ServerCheckStatus.NONE,
     accountSessions: List<SessionDto> = emptyList(),
     accountBusy: Boolean = false,
     isLoadingSessions: Boolean = false,
     accountError: String? = null,
     onClearAccountError: () -> Unit = {},
+    onResetServerCheckStatus: () -> Unit = {},
     onCheckSyncServer: (String) -> Unit = {},
     onLoginAccount: (String, String, String) -> Unit = { _, _, _ -> },
     onRegisterAccount: (String, String, String, String?) -> Unit = { _, _, _, _ -> },
@@ -442,7 +445,7 @@ fun ModelManagerDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 if (selectedTab == 0) {
-                    val showEngineBanner = engineState !is EngineState.NoModel
+                    val showEngineBanner = engineState is EngineState.Loading || engineState is EngineState.Error
                     if (showEngineBanner) {
                         EngineStatusBanner(engineState = engineState)
                     }
@@ -689,22 +692,11 @@ fun ModelManagerDialog(
                         }
                     }
                 } else if (selectedTab == 1) {
-                    val activeLlm = installedLlmModels.firstOrNull { it.id == activeLlmModelId }
-                    if (activeLlm != null) {
-                        LlmStatusBanner(activeModel = activeLlm)
-                    }
-
                     if (llmTransferState !is LlmTransferState.Idle) {
-                        if (activeLlm != null) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                        }
                         LlmTransferProgressCard(
                             transferState = llmTransferState,
                             onCancel = onCancelLlmTransfer
                         )
-                    }
-
-                    if (activeLlm != null || llmTransferState !is LlmTransferState.Idle) {
                         Spacer(modifier = Modifier.height(14.dp))
                     }
 
@@ -884,12 +876,14 @@ fun ModelManagerDialog(
                             syncState = syncState,
                             storageUsage = storageUsage,
                             serverInfo = serverInfo,
+                            serverCheckStatus = serverCheckStatus,
                             sessions = accountSessions,
                             isBusy = accountBusy,
                             isLoadingSessions = isLoadingSessions,
                             errorMessage = accountError,
                             isCompact = isCompact,
                             onClearError = onClearAccountError,
+                            onResetServerCheckStatus = onResetServerCheckStatus,
                             onCheckServer = onCheckSyncServer,
                             onLogin = onLoginAccount,
                             onRegister = onRegisterAccount,
@@ -1219,42 +1213,6 @@ private fun EngineStatusBanner(engineState: EngineState) {
             MaterialTheme.colorScheme.error,
             engineState.message
         )
-    }
-
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = bgColor,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = textColor,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-        )
-    }
-}
-
-@Composable
-private fun LlmStatusBanner(activeModel: InstalledLlmModel?) {
-    val bgColor = if (activeModel != null) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
-    val textColor = if (activeModel != null) {
-        MaterialTheme.colorScheme.onSurface
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val label = if (activeModel != null) {
-        if (activeModel.supportsVision) {
-            "Выбрана: ${activeModel.displayName} (${activeModel.formattedSize()}) • Поддержка фото и LaTeX. Без прикреплённых фото проектор не загружается."
-        } else {
-            "Выбрана: ${activeModel.displayName} (${activeModel.formattedSize()}) • Текстовый режим (без проектора для фото)."
-        }
-    } else {
-        "Модель для конспектов не выбрана. Она не занимает ОЗУ в простое и запускается только вручную."
     }
 
     Surface(

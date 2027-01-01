@@ -36,6 +36,7 @@ import com.example.voicenote.shared.StorageUsageDto
 import com.example.voicenote.sync.AccountSessionState
 import com.example.voicenote.sync.AudioTransferState
 import com.example.voicenote.sync.LogoutLocalDataPolicy
+import com.example.voicenote.sync.ServerCheckStatus
 import com.example.voicenote.sync.SyncSettings
 import com.example.voicenote.sync.SyncState
 import com.example.voicenote.update.AppReleaseInfo
@@ -139,6 +140,7 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
     val syncState: StateFlow<SyncState> = syncRepository.syncState
     val storageUsage: StateFlow<StorageUsageDto?> = syncRepository.storageUsage
     val serverInfo: StateFlow<ServerInfoResponse?> = syncRepository.serverInfo
+    val serverCheckStatus: StateFlow<ServerCheckStatus> = syncRepository.serverCheckStatus
     val audioTransferStates: StateFlow<Map<String, AudioTransferState>> = transitAudioManager.transferStates
 
     private val _accountBusy = MutableStateFlow(false)
@@ -299,6 +301,10 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
         _accountError.value = null
     }
 
+    fun resetServerCheckStatus() {
+        syncRepository.clearServerCheckStatus()
+    }
+
     fun checkSyncServer(rawServerUrl: String) {
         if (_accountBusy.value) return
         viewModelScope.launch {
@@ -306,9 +312,8 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
             _accountError.value = null
             val res = syncRepository.fetchServerInfo(rawServerUrl)
             res.fold(
-                onSuccess = { info ->
-                    val ttlDays = (info.audioTtlHours / 24L).coerceAtLeast(1L)
-                    _localUiMessages.tryEmit("Сервер доступен (v${info.serverVersion}, TTL аудио $ttlDays дн.)")
+                onSuccess = {
+                    _localUiMessages.tryEmit("Сервер работает")
                 },
                 onFailure = { err ->
                     _accountError.value = err.localizedMessage ?: "Не удалось подключиться к серверу"

@@ -1,7 +1,9 @@
 package com.example.voicenote.ui.sync
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -55,6 +59,7 @@ import com.example.voicenote.shared.SessionDto
 import com.example.voicenote.shared.StorageUsageDto
 import com.example.voicenote.sync.AccountSessionState
 import com.example.voicenote.sync.LogoutLocalDataPolicy
+import com.example.voicenote.sync.ServerCheckStatus
 import com.example.voicenote.sync.SyncState
 import com.example.voicenote.ui.components.trackFocusInput
 import java.text.SimpleDateFormat
@@ -68,12 +73,14 @@ fun AccountSyncTabContent(
     syncState: SyncState,
     storageUsage: StorageUsageDto?,
     serverInfo: ServerInfoResponse?,
+    serverCheckStatus: ServerCheckStatus = ServerCheckStatus.NONE,
     sessions: List<SessionDto>,
     isBusy: Boolean,
     isLoadingSessions: Boolean,
     errorMessage: String?,
     isCompact: Boolean,
     onClearError: () -> Unit,
+    onResetServerCheckStatus: () -> Unit = {},
     onCheckServer: (serverUrl: String) -> Unit,
     onLogin: (serverUrl: String, username: String, password: String) -> Unit,
     onRegister: (serverUrl: String, username: String, password: String, inviteCode: String?) -> Unit,
@@ -234,6 +241,7 @@ fun AccountSyncTabContent(
                         onValueChange = {
                             serverUrlInput = it
                             onClearError()
+                            onResetServerCheckStatus()
                         },
                         label = { Text("Адрес сервера (свой VPS или self-host)") },
                         placeholder = { Text("https://sync.example.com или http://192.168.1.10:8080") },
@@ -279,14 +287,46 @@ fun AccountSyncTabContent(
                             Text("Проверить сервер", style = MaterialTheme.typography.labelMedium)
                         }
 
-                        if (serverInfo != null) {
-                            val ttlDays = (serverInfo.audioTtlHours / 24L).coerceAtLeast(1L)
-                            val quotaMb = serverInfo.maxUserAudioBufferBytes / (1024L * 1024L)
-                            Text(
-                                text = "v${serverInfo.serverVersion} • буфер ${quotaMb} МБ (${ttlDays} дн.)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF3E9C60)
-                            )
+                        when (serverCheckStatus) {
+                            ServerCheckStatus.AVAILABLE -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF5DBE7E))
+                                    )
+                                    Text(
+                                        text = "Работает",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFF5DBE7E)
+                                    )
+                                }
+                            }
+                            ServerCheckStatus.UNAVAILABLE -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.error)
+                                    )
+                                    Text(
+                                        text = "Не работает",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                            ServerCheckStatus.NONE -> Unit
                         }
                     }
 
@@ -515,7 +555,6 @@ fun AccountSyncTabContent(
                         val usedMb = storageUsage.usedAudioBytes.toDouble() / (1024.0 * 1024.0)
                         val maxMb = (storageUsage.maxAudioBufferBytes.toDouble() / (1024.0 * 1024.0)).coerceAtLeast(1.0)
                         val fraction = (usedMb / maxMb).toFloat().coerceIn(0f, 1f)
-                        val ttlDays = (storageUsage.audioTtlHours / 24L).coerceAtLeast(1L)
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -523,12 +562,12 @@ fun AccountSyncTabContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Транзитный буфер аудио (${storageUsage.activeAudioCount} ф.)",
+                                text = "Буфер аудио (${storageUsage.activeAudioCount} ф.)",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = String.format(Locale.US, "%.1f / %.0f МБ • TTL %d дн.", usedMb, maxMb, ttlDays),
+                                text = String.format(Locale.US, "%.1f / %.0f МБ", usedMb, maxMb),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
