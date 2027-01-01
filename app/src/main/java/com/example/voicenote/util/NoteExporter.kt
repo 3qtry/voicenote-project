@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.widget.Toast
@@ -221,6 +222,98 @@ object NoteExporter {
         }
     }
 
+    fun suggestedSummaryFileName(title: String, asMarkdown: Boolean): String {
+        val safe = sanitizeFileName("${title.ifBlank { "Без названия" }}_конспект")
+        return "$safe.${if (asMarkdown) "md" else "txt"}"
+    }
+
+    fun suggestedTranscriptFileName(title: String, asMarkdown: Boolean): String {
+        val safe = sanitizeFileName("${title.ifBlank { "Без названия" }}_расшифровка")
+        return "$safe.${if (asMarkdown) "md" else "txt"}"
+    }
+
+    fun suggestedAudioFileName(title: String): String {
+        val safe = sanitizeFileName("${title.ifBlank { "Аудиозапись" }}_аудио")
+        return "$safe.wav"
+    }
+
+    suspend fun saveSummaryToUri(
+        context: Context,
+        targetUri: Uri,
+        note: VoiceNote,
+        currentTitle: String,
+        currentSummary: String,
+        asMarkdown: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val title = currentTitle.ifBlank { "Без названия" }
+            val content = buildSummaryDocument(
+                note = note,
+                title = title,
+                summary = currentSummary.trim(),
+                asMarkdown = asMarkdown
+            )
+            writeTextToUri(context, targetUri, content)
+        }
+    }
+
+    suspend fun saveTranscriptToUri(
+        context: Context,
+        targetUri: Uri,
+        note: VoiceNote,
+        currentTitle: String,
+        currentText: String,
+        asMarkdown: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val title = currentTitle.ifBlank { "Без названия" }
+            val content = buildTranscriptDocument(
+                note = note,
+                title = title,
+                transcript = currentText,
+                asMarkdown = asMarkdown
+            )
+            writeTextToUri(context, targetUri, content)
+        }
+    }
+
+    suspend fun saveAudioToUri(
+        context: Context,
+        targetUri: Uri,
+        note: VoiceNote
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val path = note.audioPath
+                ?: throw IllegalStateException("У заметки нет аудиофайла")
+            val sourceAudio = File(path)
+            if (!sourceAudio.exists() || !sourceAudio.isFile) {
+                throw IllegalStateException("Аудиофайл не найден на устройстве")
+            }
+            val output = context.contentResolver.openOutputStream(targetUri)
+                ?: throw IllegalStateException("Не удалось открыть выбранный файл для записи")
+            output.use { dst ->
+                BufferedInputStream(FileInputStream(sourceAudio), COPY_BUFFER_BYTES).use { src ->
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
+                    while (true) {
+                        val read = src.read(buffer)
+                        if (read <= 0) break
+                        dst.write(buffer, 0, read)
+                    }
+                    dst.flush()
+                }
+            }
+        }
+    }
+
+    private fun writeTextToUri(context: Context, targetUri: Uri, content: String) {
+        val output = context.contentResolver.openOutputStream(targetUri)
+            ?: throw IllegalStateException("Не удалось открыть выбранный файл для записи")
+        output.use { stream ->
+            stream.write(content.toByteArray(Charsets.UTF_8))
+            stream.flush()
+        }
+    }
+
     private fun shareExportedTextFile(
         context: Context,
         baseName: String,
@@ -353,6 +446,7 @@ object NoteExporter {
         val cleaned = raw.trim()
             .replace(Regex("[\\\\/:*?\"<>|\\r\\n]+"), "_")
             .replace(Regex("\\s+"), "_")
+            .replace(Regex("_+"), "_")
             .trim('_')
         return cleaned.ifBlank { "VoiceNote" }.take(70)
     }

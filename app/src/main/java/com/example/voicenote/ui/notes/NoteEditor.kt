@@ -1,15 +1,7 @@
 package com.example.voicenote.ui.notes
 
-import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -48,8 +40,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -80,7 +70,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -95,11 +84,11 @@ import com.example.voicenote.data.VoiceNote
 import com.example.voicenote.llm.ImagePreprocessor
 import com.example.voicenote.llm.SummaryStyle
 import com.example.voicenote.sync.AudioTransferState
-import com.example.voicenote.ui.components.ActionToolbar
 import com.example.voicenote.ui.components.AudioPlayerCard
+import com.example.voicenote.ui.components.NoteActionType
+import com.example.voicenote.ui.components.NoteActionsDropdownMenu
 import com.example.voicenote.ui.components.SummaryMarkdownWebView
 import com.example.voicenote.ui.components.TransitAudioCard
-import com.example.voicenote.util.NoteExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -154,7 +143,7 @@ fun NoteEditor(
     onSkipAudioRelative: (audioPath: String, deltaMs: Long) -> Unit,
     onCyclePlaybackSpeed: () -> Unit,
     onImportAudioClick: () -> Unit,
-    onDelete: () -> Unit,
+    onNoteAction: (noteSnapshot: VoiceNote, action: NoteActionType) -> Unit,
     onOpenModelManager: () -> Unit,
     onOpenLlmModelManager: () -> Unit,
     hasInstalledModel: Boolean,
@@ -239,8 +228,6 @@ fun NoteEditor(
             }
         }
     } else {
-        val context = LocalContext.current
-
         var textState by remember(note.id) { mutableStateOf(note.text) }
         var titleState by remember(note.id) { mutableStateOf(note.title) }
         var summaryState by remember(note.id) { mutableStateOf(note.summary) }
@@ -277,74 +264,10 @@ fun NoteEditor(
             }
         }
 
-        val currentNote by rememberUpdatedState(note)
         val currentTitle by rememberUpdatedState(titleState)
         val currentText by rememberUpdatedState(textState)
         val currentSummary by rememberUpdatedState(summaryState)
         val currentFlush by rememberUpdatedState(onFlushSave)
-
-        val coroutineScope = rememberCoroutineScope()
-        var isSavingPackage by remember(note.id) { mutableStateOf(false) }
-
-        fun runSaveLecturePackage() {
-            if (isSavingPackage) return
-            isSavingPackage = true
-            coroutineScope.launch {
-                val res = NoteExporter.saveLecturePackage(
-                    context = context,
-                    note = currentNote,
-                    currentTitle = currentTitle,
-                    currentText = currentText,
-                    currentSummary = currentSummary
-                )
-                isSavingPackage = false
-                res.fold(
-                    onSuccess = { saved ->
-                        val msg = if (saved.savedFiles.isEmpty()) {
-                            "Нет данных для сохранения в пакет"
-                        } else {
-                            "Пакет сохранён"
-                        }
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    },
-                    onFailure = { err ->
-                        Toast.makeText(
-                            context,
-                            "Не удалось сохранить пакет: ${err.localizedMessage ?: "ошибка доступа"}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                )
-            }
-        }
-
-        val allFilesAccessLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.StartActivityForResult()
-        ) {
-            if (NoteExporter.hasExternalPackageStoragePermission(context)) {
-                runSaveLecturePackage()
-            } else {
-                Toast.makeText(
-                    context,
-                    "Нет доступа к памяти: включите «Доступ ко всем файлам» для сохранения в папку VoiceNote",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-
-        val legacyStoragePermLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestPermission()
-        ) { granted ->
-            if (granted) {
-                runSaveLecturePackage()
-            } else {
-                Toast.makeText(
-                    context,
-                    "Разрешите доступ к памяти для сохранения пакета в папку VoiceNote",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
 
         DisposableEffect(note.id) {
             onDispose {
@@ -535,14 +458,21 @@ fun NoteEditor(
                     }
                 )
 
-                NoteInfoIconButton(
+                NoteMoreActionsIconButton(
                     noteId = note.id,
-                    formattedDate = note.formattedDate(),
-                    formattedDuration = note.formattedDuration(),
-                    asrModelUsed = note.modelUsed,
-                    hasSummary = summaryState.isNotBlank(),
-                    summaryModelUsed = note.summaryModelUsed,
-                    attachedPhotosCount = attachedPhotos.size
+                    onSelectAction = { action ->
+                        if (!isReadOnlyTranscript && !isSummarizingNow) {
+                            onFlushSave(note.id, titleState, textState, summaryState)
+                        }
+                        onNoteAction(
+                            note.copy(
+                                title = titleState,
+                                text = textState,
+                                summary = summaryState
+                            ),
+                            action
+                        )
+                    }
                 )
             }
 
@@ -796,96 +726,6 @@ fun NoteEditor(
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(if (isCompactWindow) 8.dp else 12.dp))
-
-            ActionToolbar(
-                hasAudioFile = audioFileExists,
-                hasSummary = summaryState.isNotBlank(),
-                isSavingPackage = isSavingPackage,
-                isCompact = isCompactWindow,
-                onShareSummaryMarkdown = {
-                    NoteExporter.exportSummaryFile(
-                        context = context,
-                        note = note,
-                        currentTitle = titleState,
-                        currentSummary = summaryState,
-                        asMarkdown = true
-                    )
-                },
-                onShareSummaryTxt = {
-                    NoteExporter.exportSummaryFile(
-                        context = context,
-                        note = note,
-                        currentTitle = titleState,
-                        currentSummary = summaryState,
-                        asMarkdown = false
-                    )
-                },
-                onShareTranscriptMarkdown = {
-                    NoteExporter.exportTranscriptFile(
-                        context = context,
-                        note = note,
-                        currentTitle = titleState,
-                        currentText = textState,
-                        asMarkdown = true
-                    )
-                },
-                onShareTranscriptTxt = {
-                    NoteExporter.exportTranscriptFile(
-                        context = context,
-                        note = note,
-                        currentTitle = titleState,
-                        currentText = textState,
-                        asMarkdown = false
-                    )
-                },
-                onShareAudio = {
-                    NoteExporter.shareAudioFile(context, note, titleState)
-                },
-                onCopy = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    val copySummary = activeTab == EditorViewTab.SUMMARY && summaryState.isNotBlank()
-                    val textToCopy = if (copySummary) summaryState else textState
-                    val clip = ClipData.newPlainText("VoiceNote", textToCopy)
-                    clipboard.setPrimaryClip(clip)
-                    Toast.makeText(
-                        context,
-                        if (copySummary) "Конспект скопирован" else "Текст скопирован",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                },
-                onDelete = onDelete,
-                onSave = {
-                    if (!isReadOnlyTranscript && !isSummarizingNow) {
-                        onFlushSave(note.id, titleState, textState, summaryState)
-                        if (NoteExporter.hasExternalPackageStoragePermission(context)) {
-                            runSaveLecturePackage()
-                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            Toast.makeText(
-                                context,
-                                "Разрешите доступ к файлам для сохранения пакета в папку VoiceNote",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            val intent = Intent(
-                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                            runCatching {
-                                allFilesAccessLauncher.launch(intent)
-                            }.onFailure {
-                                runCatching {
-                                    allFilesAccessLauncher.launch(
-                                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                                    )
-                                }
-                            }
-                        } else {
-                            legacyStoragePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        }
-                    }
-                }
-            )
         }
     }
 }
@@ -933,14 +773,9 @@ private fun EditorModeTabButton(
 }
 
 @Composable
-private fun NoteInfoIconButton(
+private fun NoteMoreActionsIconButton(
     noteId: String,
-    formattedDate: String,
-    formattedDuration: String?,
-    asrModelUsed: String?,
-    hasSummary: Boolean,
-    summaryModelUsed: String?,
-    attachedPhotosCount: Int
+    onSelectAction: (NoteActionType) -> Unit
 ) {
     var expanded by remember(noteId) { mutableStateOf(false) }
 
@@ -963,80 +798,22 @@ private fun NoteInfoIconButton(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_ci_info),
-                    contentDescription = "Информация о заметке",
+                    painter = painterResource(id = R.drawable.ic_ci_more_vert),
+                    contentDescription = "Действия с заметкой",
                     tint = if (expanded) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
 
-        DropdownMenu(
+        NoteActionsDropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(min = 240.dp, max = 340.dp)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Информация о заметке",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
-
-                NoteInfoRow(label = "Дата и время", value = formattedDate)
-
-                formattedDuration?.let { duration ->
-                    NoteInfoRow(label = "Длительность", value = duration)
-                }
-
-                asrModelUsed?.takeIf { it.isNotBlank() }?.let { model ->
-                    NoteInfoRow(label = "Модель расшифровки", value = model)
-                }
-
-                val summaryInfo = if (!hasSummary) {
-                    "Конспект не создан"
-                } else {
-                    summaryModelUsed?.takeIf { it.isNotBlank() } ?: "Создан"
-                }
-                NoteInfoRow(label = "Конспект", value = summaryInfo)
-
-                if (attachedPhotosCount > 0) {
-                    NoteInfoRow(label = "Прикреплённые фото", value = attachedPhotosCount.toString())
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NoteInfoRow(
-    label: String,
-    value: String
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface
+            onDismiss = { expanded = false },
+            onSelectAction = onSelectAction
         )
     }
 }

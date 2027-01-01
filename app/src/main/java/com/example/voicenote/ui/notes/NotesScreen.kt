@@ -56,6 +56,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,10 +78,18 @@ import com.example.voicenote.data.VoiceNote
 import com.example.voicenote.sync.AccountSessionState
 import com.example.voicenote.sync.SyncState
 import com.example.voicenote.ui.components.AudioWaveform
+import com.example.voicenote.ui.components.DeleteNoteConfirmDialog
+import com.example.voicenote.ui.components.NoteActionType
+import com.example.voicenote.ui.components.NoteInfoModalDialog
+import com.example.voicenote.ui.components.NoteSingleFileExportKind
+import com.example.voicenote.ui.components.SaveNoteAsDialog
+import com.example.voicenote.ui.components.ShareNoteModalDialog
 import com.example.voicenote.ui.models.ModelManagerDialog
 import com.example.voicenote.ui.update.AppUpdateDialog
 import com.example.voicenote.update.AppUpdateDownloadState
+import com.example.voicenote.util.NoteExporter
 import com.example.voicenote.viewmodel.VoiceNoteViewModel
+import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
@@ -140,6 +149,203 @@ fun NotesScreen(
 
     var isSidebarExpanded by rememberSaveable { mutableStateOf(true) }
     var askedNotificationPermOnce by rememberSaveable { mutableStateOf(false) }
+
+    val coroutineScope = rememberCoroutineScope()
+    var activeActionNote by remember { mutableStateOf<VoiceNote?>(null) }
+    var activeActionDialog by remember { mutableStateOf<NoteActionType?>(null) }
+    var isSavingPackage by remember { mutableStateOf(false) }
+    var pendingPackageNote by remember { mutableStateOf<VoiceNote?>(null) }
+    var pendingSingleFileExport by remember { mutableStateOf<Pair<VoiceNote, NoteSingleFileExportKind>?>(null) }
+
+    fun runSaveLecturePackage(target: VoiceNote) {
+        if (isSavingPackage) return
+        isSavingPackage = true
+        coroutineScope.launch {
+            val res = NoteExporter.saveLecturePackage(
+                context = context,
+                note = target,
+                currentTitle = target.title,
+                currentText = target.text,
+                currentSummary = target.summary
+            )
+            isSavingPackage = false
+            res.fold(
+                onSuccess = { saved ->
+                    val msg = if (saved.savedFiles.isEmpty()) {
+                        "Нет данных для сохранения в пакет"
+                    } else {
+                        "Пакет сохранён в папку VoiceNote"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                },
+                onFailure = { err ->
+                    Toast.makeText(
+                        context,
+                        "Не удалось сохранить пакет: ${err.localizedMessage ?: "ошибка доступа"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            )
+        }
+    }
+
+    val allFilesAccessLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val target = pendingPackageNote
+        pendingPackageNote = null
+        if (target != null && NoteExporter.hasExternalPackageStoragePermission(context)) {
+            runSaveLecturePackage(target)
+        } else if (target != null) {
+            Toast.makeText(
+                context,
+                "Нет доступа к памяти: включите «Доступ ко всем файлам» для сохранения в папку VoiceNote",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    val legacyStoragePermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val target = pendingPackageNote
+        pendingPackageNote = null
+        if (granted && target != null) {
+            runSaveLecturePackage(target)
+        } else if (target != null) {
+            Toast.makeText(
+                context,
+                "Разрешите доступ к памяти для сохранения пакета в папку VoiceNote",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val pending = pendingSingleFileExport
+        pendingSingleFileExport = null
+        val targetUri = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && targetUri != null && pending != null) {
+            val (noteToSave, kind) = pending
+            coroutineScope.launch {
+                val saveResult = when (kind) {
+                    NoteSingleFileExportKind.SUMMARY_MD -> NoteExporter.saveSummaryToUri(
+                        context = context,
+                        targetUri = targetUri,
+                        note = noteToSave,
+                        currentTitle = noteToSave.title,
+                        currentSummary = noteToSave.summary,
+                        asMarkdown = true
+                    )
+                    NoteSingleFileExportKind.SUMMARY_TXT -> NoteExporter.saveSummaryToUri(
+                        context = context,
+                        targetUri = targetUri,
+                        note = noteToSave,
+                        currentTitle = noteToSave.title,
+                        currentSummary = noteToSave.summary,
+                        asMarkdown = false
+                    )
+                    NoteSingleFileExportKind.TRANSCRIPT_MD -> NoteExporter.saveTranscriptToUri(
+                        context = context,
+                        targetUri = targetUri,
+                        note = noteToSave,
+                        currentTitle = noteToSave.title,
+                        currentText = noteToSave.text,
+                        asMarkdown = true
+                    )
+                    NoteSingleFileExportKind.TRANSCRIPT_TXT -> NoteExporter.saveTranscriptToUri(
+                        context = context,
+                        targetUri = targetUri,
+                        note = noteToSave,
+                        currentTitle = noteToSave.title,
+                        currentText = noteToSave.text,
+                        asMarkdown = false
+                    )
+                    NoteSingleFileExportKind.AUDIO_WAV -> NoteExporter.saveAudioToUri(
+                        context = context,
+                        targetUri = targetUri,
+                        note = noteToSave
+                    )
+                }
+                saveResult.fold(
+                    onSuccess = {
+                        Toast.makeText(context, "Файл сохранён", Toast.LENGTH_SHORT).show()
+                    },
+                    onFailure = { err ->
+                        Toast.makeText(
+                            context,
+                            "Не удалось сохранить файл: ${err.localizedMessage ?: "ошибка записи"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                )
+            }
+        }
+    }
+
+    fun requestSaveLecturePackage(target: VoiceNote) {
+        if (NoteExporter.hasExternalPackageStoragePermission(context)) {
+            runSaveLecturePackage(target)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            pendingPackageNote = target
+            Toast.makeText(
+                context,
+                "Разрешите доступ к файлам для сохранения пакета в папку VoiceNote",
+                Toast.LENGTH_LONG
+            ).show()
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            )
+            runCatching {
+                allFilesAccessLauncher.launch(intent)
+            }.onFailure {
+                runCatching {
+                    allFilesAccessLauncher.launch(
+                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                    )
+                }.onFailure {
+                    pendingPackageNote = null
+                }
+            }
+        } else {
+            pendingPackageNote = target
+            legacyStoragePermLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
+    fun requestSaveSingleFile(target: VoiceNote, kind: NoteSingleFileExportKind) {
+        val suggestedName = when (kind) {
+            NoteSingleFileExportKind.SUMMARY_MD -> NoteExporter.suggestedSummaryFileName(target.title, asMarkdown = true)
+            NoteSingleFileExportKind.SUMMARY_TXT -> NoteExporter.suggestedSummaryFileName(target.title, asMarkdown = false)
+            NoteSingleFileExportKind.TRANSCRIPT_MD -> NoteExporter.suggestedTranscriptFileName(target.title, asMarkdown = true)
+            NoteSingleFileExportKind.TRANSCRIPT_TXT -> NoteExporter.suggestedTranscriptFileName(target.title, asMarkdown = false)
+            NoteSingleFileExportKind.AUDIO_WAV -> NoteExporter.suggestedAudioFileName(target.title)
+        }
+        pendingSingleFileExport = target to kind
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = kind.mimeType
+            putExtra(Intent.EXTRA_TITLE, suggestedName)
+        }
+        runCatching {
+            createDocumentLauncher.launch(intent)
+        }.onFailure { err ->
+            pendingSingleFileExport = null
+            Toast.makeText(
+                context,
+                "Не удалось открыть выбор папки: ${err.localizedMessage ?: "ошибка"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    val openNoteAction: (VoiceNote, NoteActionType) -> Unit = { targetNote, action ->
+        activeActionNote = targetNote
+        activeActionDialog = action
+    }
 
     // При включённой опции удерживает экран активным на время пакетной расшифровки,
     // чтобы HarmonyOS не сбрасывала процесс с производительных ядер на энергоэффективные
@@ -384,6 +590,95 @@ fun NotesScreen(
                 )
             }
 
+            val dialogNote = activeActionNote
+            val dialogType = activeActionDialog
+            if (dialogNote != null && dialogType != null) {
+                val closeActionDialog = {
+                    activeActionDialog = null
+                    activeActionNote = null
+                }
+                when (dialogType) {
+                    NoteActionType.INFO -> {
+                        NoteInfoModalDialog(
+                            note = dialogNote,
+                            isCompact = isCompactWindow,
+                            onDismiss = closeActionDialog
+                        )
+                    }
+                    NoteActionType.SAVE_AS -> {
+                        SaveNoteAsDialog(
+                            note = dialogNote,
+                            isCompact = isCompactWindow,
+                            isSavingPackage = isSavingPackage,
+                            onSavePackageToVoiceNote = {
+                                closeActionDialog()
+                                requestSaveLecturePackage(dialogNote)
+                            },
+                            onSaveSingleFile = { kind ->
+                                closeActionDialog()
+                                requestSaveSingleFile(dialogNote, kind)
+                            },
+                            onDismiss = closeActionDialog
+                        )
+                    }
+                    NoteActionType.SHARE -> {
+                        ShareNoteModalDialog(
+                            note = dialogNote,
+                            isCompact = isCompactWindow,
+                            onShareOption = { kind ->
+                                closeActionDialog()
+                                when (kind) {
+                                    NoteSingleFileExportKind.SUMMARY_MD -> NoteExporter.exportSummaryFile(
+                                        context = context,
+                                        note = dialogNote,
+                                        currentTitle = dialogNote.title,
+                                        currentSummary = dialogNote.summary,
+                                        asMarkdown = true
+                                    )
+                                    NoteSingleFileExportKind.SUMMARY_TXT -> NoteExporter.exportSummaryFile(
+                                        context = context,
+                                        note = dialogNote,
+                                        currentTitle = dialogNote.title,
+                                        currentSummary = dialogNote.summary,
+                                        asMarkdown = false
+                                    )
+                                    NoteSingleFileExportKind.TRANSCRIPT_MD -> NoteExporter.exportTranscriptFile(
+                                        context = context,
+                                        note = dialogNote,
+                                        currentTitle = dialogNote.title,
+                                        currentText = dialogNote.text,
+                                        asMarkdown = true
+                                    )
+                                    NoteSingleFileExportKind.TRANSCRIPT_TXT -> NoteExporter.exportTranscriptFile(
+                                        context = context,
+                                        note = dialogNote,
+                                        currentTitle = dialogNote.title,
+                                        currentText = dialogNote.text,
+                                        asMarkdown = false
+                                    )
+                                    NoteSingleFileExportKind.AUDIO_WAV -> NoteExporter.shareAudioFile(
+                                        context = context,
+                                        note = dialogNote,
+                                        currentTitle = dialogNote.title
+                                    )
+                                }
+                            },
+                            onDismiss = closeActionDialog
+                        )
+                    }
+                    NoteActionType.DELETE -> {
+                        DeleteNoteConfirmDialog(
+                            note = dialogNote,
+                            onConfirmDelete = {
+                                closeActionDialog()
+                                viewModel.deleteNote(dialogNote.id)
+                            },
+                            onDismiss = closeActionDialog
+                        )
+                    }
+                }
+            }
+
             BackHandler(enabled = isCompactWindow && selectedNote != null) {
                 viewModel.selectNote(null)
             }
@@ -408,6 +703,7 @@ fun NotesScreen(
                         transcriptionProgress = transcriptionProgress,
                         onSearchQueryChange = { viewModel.setSearchQuery(it) },
                         onSelectNote = { viewModel.selectNote(it) },
+                        onNoteAction = openNoteAction,
                         onCreateEmptyNote = { viewModel.createEmptyNote() },
                         onImportAudio = launchAudioPicker,
                         onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
@@ -458,7 +754,7 @@ fun NotesScreen(
                             onSkipAudioRelative = { path, delta -> viewModel.skipAudioRelative(path, delta) },
                             onCyclePlaybackSpeed = { viewModel.cyclePlaybackSpeed() },
                             onImportAudioClick = launchAudioPicker,
-                            onDelete = { viewModel.deleteNote(selectedNote.id) },
+                            onNoteAction = openNoteAction,
                             onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
                             onOpenLlmModelManager = { viewModel.openModelManager(initialTab = 1) },
                             hasInstalledModel = isEngineReady,
@@ -496,6 +792,7 @@ fun NotesScreen(
                                 transcriptionProgress = transcriptionProgress,
                                 onSearchQueryChange = { viewModel.setSearchQuery(it) },
                                 onSelectNote = { viewModel.selectNote(it) },
+                                onNoteAction = openNoteAction,
                                 onCreateEmptyNote = { viewModel.createEmptyNote() },
                                 onImportAudio = launchAudioPicker,
                                 onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
@@ -556,11 +853,7 @@ fun NotesScreen(
                             onSkipAudioRelative = { path, delta -> viewModel.skipAudioRelative(path, delta) },
                             onCyclePlaybackSpeed = { viewModel.cyclePlaybackSpeed() },
                             onImportAudioClick = launchAudioPicker,
-                            onDelete = {
-                                if (selectedNote != null) {
-                                    viewModel.deleteNote(selectedNote.id)
-                                }
-                            },
+                            onNoteAction = openNoteAction,
                             onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
                             onOpenLlmModelManager = { viewModel.openModelManager(initialTab = 1) },
                             hasInstalledModel = isEngineReady,
@@ -600,6 +893,7 @@ private fun NotesSidebarPane(
     transcriptionProgress: Float?,
     onSearchQueryChange: (String) -> Unit,
     onSelectNote: (String) -> Unit,
+    onNoteAction: (VoiceNote, NoteActionType) -> Unit,
     onCreateEmptyNote: () -> Unit,
     onImportAudio: () -> Unit,
     onOpenModelManager: () -> Unit,
@@ -708,7 +1002,8 @@ private fun NotesSidebarPane(
             NoteList(
                 notes = notes,
                 selectedNoteId = selectedNoteId,
-                onNoteClick = onSelectNote
+                onNoteClick = onSelectNote,
+                onNoteAction = onNoteAction
             )
         }
 

@@ -75,6 +75,11 @@ data class VoiceNote(
         return sdf.format(Date(createdAt))
     }
 
+    fun formattedDateOnly(): String {
+        val sdf = SimpleDateFormat("dd.MM.yyyy", Locale.forLanguageTag("ru"))
+        return sdf.format(Date(createdAt))
+    }
+
     fun formattedDuration(): String? {
         if (durationMs <= 0L) return null
         val totalSeconds = durationMs / 1000L

@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.voicenote.R
 import com.example.voicenote.data.VoiceNote
+import com.example.voicenote.ui.components.NoteActionType
 import com.example.voicenote.ui.components.NoteListItem
 
 @Composable
@@ -26,6 +27,7 @@ fun NoteList(
     notes: List<VoiceNote>,
     selectedNoteId: String?,
     onNoteClick: (String) -> Unit,
+    onNoteAction: (VoiceNote, NoteActionType) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (notes.isEmpty()) {
@@ -58,7 +60,8 @@ fun NoteList(
                 NoteListItem(
                     note = note,
                     isSelected = note.id == selectedNoteId,
-                    onClick = { onNoteClick(note.id) }
+                    onClick = { onNoteClick(note.id) },
+                    onNoteAction = { action -> onNoteAction(note, action) }
                 )
             }
         }
