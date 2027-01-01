@@ -61,6 +61,13 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
+enum class ActiveMenuDialog {
+    NONE,
+    MODELS,
+    ACCOUNT,
+    SETTINGS
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class VoiceNoteViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -107,8 +114,8 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
     private val _durationText = MutableStateFlow("00:00")
     val durationText: StateFlow<String> = _durationText.asStateFlow()
 
-    private val _showModelManager = MutableStateFlow(false)
-    val showModelManager: StateFlow<Boolean> = _showModelManager.asStateFlow()
+    private val _activeMenuDialog = MutableStateFlow(ActiveMenuDialog.NONE)
+    val activeMenuDialog: StateFlow<ActiveMenuDialog> = _activeMenuDialog.asStateFlow()
 
     private val _modelManagerInitialTab = MutableStateFlow(0)
     val modelManagerInitialTab: StateFlow<Int> = _modelManagerInitialTab.asStateFlow()
@@ -280,20 +287,28 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
         audioPlayer.cycleSpeed()
     }
 
-    // Менеджер моделей и обновления
+    // Диалоги меню: Модели (Речь + LLM), Аккаунт, Настройки
     fun openModelManager(initialTab: Int = 0) {
         modelManager.clearTransferError()
         llmModelManager.clearTransferError()
+        _modelManagerInitialTab.value = initialTab.coerceIn(0, 1)
+        _activeMenuDialog.value = ActiveMenuDialog.MODELS
+    }
+
+    fun openAccountDialog() {
         _accountError.value = null
-        _modelManagerInitialTab.value = initialTab.coerceIn(0, 3)
-        _showModelManager.value = true
-        if (initialTab == 2 && accountSession.value.isLoggedIn) {
+        _activeMenuDialog.value = ActiveMenuDialog.ACCOUNT
+        if (accountSession.value.isLoggedIn) {
             refreshAccountDashboard()
         }
     }
 
-    fun closeModelManager() {
-        _showModelManager.value = false
+    fun openSettingsDialog() {
+        _activeMenuDialog.value = ActiveMenuDialog.SETTINGS
+    }
+
+    fun closeMenuDialog() {
+        _activeMenuDialog.value = ActiveMenuDialog.NONE
     }
 
     // Аккаунт и синхронизация
@@ -568,7 +583,7 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
             val appOutcome = appUpdateManager.checkForAppUpdate()
             when (appOutcome) {
                 AppUpdateCheckOutcome.UPDATE_AVAILABLE -> {
-                    _showModelManager.value = false
+                    _activeMenuDialog.value = ActiveMenuDialog.NONE
                     appUpdateManager.clearDownloadState()
                     _forceShowAppUpdateDialog.value = true
                 }
@@ -584,9 +599,27 @@ class VoiceNoteViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun checkAppUpdateNow() {
+        viewModelScope.launch {
+            when (appUpdateManager.checkForAppUpdate()) {
+                AppUpdateCheckOutcome.UPDATE_AVAILABLE -> {
+                    _activeMenuDialog.value = ActiveMenuDialog.NONE
+                    appUpdateManager.clearDownloadState()
+                    _forceShowAppUpdateDialog.value = true
+                }
+                AppUpdateCheckOutcome.UP_TO_DATE -> {
+                    _localUiMessages.tryEmit("Установлена последняя версия VoiceNote (v$currentAppVersion)")
+                }
+                AppUpdateCheckOutcome.FAILED -> {
+                    _localUiMessages.tryEmit("Не удалось проверить обновления на GitHub")
+                }
+            }
+        }
+    }
+
     fun openAppUpdateDialog() {
         if (availableAppUpdate.value == null) return
-        _showModelManager.value = false
+        _activeMenuDialog.value = ActiveMenuDialog.NONE
         appUpdateManager.clearDownloadState()
         _forceShowAppUpdateDialog.value = true
     }

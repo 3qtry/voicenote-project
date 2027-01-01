@@ -1,11 +1,6 @@
 package com.example.voicenote.ui.models
 
-import android.annotation.SuppressLint
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -38,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -71,25 +64,13 @@ import com.example.voicenote.llm.InstalledLlmModel
 import com.example.voicenote.llm.LlmHuggingFacePreset
 import com.example.voicenote.llm.LlmModelPresets
 import com.example.voicenote.llm.LlmTransferState
-import com.example.voicenote.shared.ServerInfoResponse
-import com.example.voicenote.shared.SessionDto
-import com.example.voicenote.shared.StorageUsageDto
-import com.example.voicenote.sync.AccountSessionState
-import com.example.voicenote.sync.LogoutLocalDataPolicy
-import com.example.voicenote.sync.ServerCheckStatus
-import com.example.voicenote.sync.SyncSettings
-import com.example.voicenote.sync.SyncState
 import com.example.voicenote.ui.components.FocusDismissHost
 import com.example.voicenote.ui.components.trackFocusInput
-import com.example.voicenote.ui.sync.AccountSyncTabContent
-import com.example.voicenote.update.AppReleaseInfo
-import com.example.voicenote.update.AppUpdateManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
-@SuppressLint("BatteryLife")
 @Composable
 fun ModelManagerDialog(
     initialTab: Int = 0,
@@ -99,20 +80,15 @@ fun ModelManagerDialog(
     modelsWithUpdates: Set<String>,
     isCheckingUpdates: Boolean,
     lastUpdateCheckMs: Long,
-    keepScreenOnTranscribing: Boolean,
     engineState: EngineState,
     transferState: ModelTransferState,
     installedLlmModels: List<InstalledLlmModel>,
     activeLlmModelId: String?,
     llmTransferState: LlmTransferState,
-    currentAppVersion: String = "",
-    availableAppUpdate: AppReleaseInfo? = null,
-    onOpenAppUpdate: () -> Unit = {},
     onSelectModel: (String) -> Unit,
     onUpdateInstalledModel: (InstalledAsrModel) -> Unit,
     onDeleteModel: (String) -> Unit,
     onCheckUpdatesNow: () -> Unit,
-    onToggleKeepScreenOn: (Boolean) -> Unit,
     onDownloadPreset: (HuggingFacePreset) -> Unit,
     onDownloadCustomRepo: (String) -> Unit,
     onCancelTransfer: () -> Unit,
@@ -124,51 +100,11 @@ fun ModelManagerDialog(
     onDownloadCustomLlmRepo: (String) -> Unit,
     onImportLlmGgufFiles: (List<Uri>) -> Unit,
     onCancelLlmTransfer: () -> Unit,
-    accountSession: AccountSessionState = AccountSessionState(),
-    syncSettings: SyncSettings = SyncSettings(),
-    syncState: SyncState = SyncState.Idle,
-    storageUsage: StorageUsageDto? = null,
-    serverInfo: ServerInfoResponse? = null,
-    serverCheckStatus: ServerCheckStatus = ServerCheckStatus.NONE,
-    accountSessions: List<SessionDto> = emptyList(),
-    accountBusy: Boolean = false,
-    isLoadingSessions: Boolean = false,
-    accountError: String? = null,
-    onClearAccountError: () -> Unit = {},
-    onResetServerCheckStatus: () -> Unit = {},
-    onCheckSyncServer: (String) -> Unit = {},
-    onLoginAccount: (String, String, String) -> Unit = { _, _, _ -> },
-    onRegisterAccount: (String, String, String, String?) -> Unit = { _, _, _, _ -> },
-    onSyncNow: () -> Unit = {},
-    onRefreshAccountSessions: () -> Unit = {},
-    onRevokeAccountSession: (String) -> Unit = {},
-    onLogoutAccount: (LogoutLocalDataPolicy) -> Unit = {},
-    onToggleAutoTranscribe: (Boolean) -> Unit = {},
-    onToggleAutoUploadAudio: (Boolean) -> Unit = {},
-    onToggleAudioWifiOnly: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     var customRepoInput by remember { mutableStateOf("") }
     var customLlmRepoInput by remember { mutableStateOf("") }
-    var ignoringBatteryOpt by remember {
-        mutableStateOf(
-            runCatching {
-                val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-                pm.isIgnoringBatteryOptimizations(context.packageName)
-            }.getOrDefault(false)
-        )
-    }
-
-    val batteryOptLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
-        ignoringBatteryOpt = runCatching {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-            pm.isIgnoringBatteryOptimizations(context.packageName)
-        }.getOrDefault(false)
-    }
 
     val zipPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -227,14 +163,8 @@ fun ModelManagerDialog(
                     .fillMaxWidth()
                     .padding(if (isCompact) 16.dp else 24.dp)
             ) {
-                val checkSubtitle = remember(selectedTab, lastUpdateCheckMs, isCheckingUpdates, accountSession.isLoggedIn, accountSession.username) {
+                val checkSubtitle = remember(selectedTab, lastUpdateCheckMs, isCheckingUpdates) {
                     when (selectedTab) {
-                        3 -> "Производительность, экран и параметры записи"
-                        2 -> if (accountSession.isLoggedIn) {
-                            "Аккаунт @${accountSession.username.orEmpty()} • Синхронизация текстов и транзитное аудио"
-                        } else {
-                            "Синхронизация между устройствами • Опционально, работает с вашим VPS"
-                        }
                         1 -> "Локальные LLM (.gguf) • Загружаются только при создании конспекта"
                         else -> when {
                             isCheckingUpdates -> "Проверка обновлений на Hugging Face..."
@@ -258,7 +188,7 @@ fun ModelManagerDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Настройки и модели",
+                                text = "Модели",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -312,7 +242,7 @@ fun ModelManagerDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Настройки и модели",
+                                text = "Модели",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -365,80 +295,36 @@ fun ModelManagerDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                if (availableAppUpdate != null) {
-                    AppUpdateAvailableBanner(
-                        release = availableAppUpdate,
-                        currentVersion = currentAppVersion,
-                        isCompact = isCompact,
-                        enabled = !isAnyBusy,
-                        onUpdateClick = onOpenAppUpdate
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-
-                // Переключатель вкладок: Речь (ASR), Конспект (LLM), Аккаунт и Настройки
+                // Переключатель вкладок: Речь (ASR) и Конспект (LLM)
                 val asrTabLabel = if (isCompact) {
                     "Речь (${installedModels.size})"
                 } else {
-                    "Речь • ${installedModels.size}"
+                    "Речь (ASR) • ${installedModels.size}"
                 }
                 val llmTabLabel = if (isCompact) {
                     "LLM (${installedLlmModels.size})"
                 } else {
-                    "LLM • ${installedLlmModels.size}"
+                    "Конспект (LLM) • ${installedLlmModels.size}"
                 }
-                val accountTabLabel = if (isCompact) {
-                    if (accountSession.isLoggedIn) "Аккаунт ✓" else "Аккаунт"
-                } else {
-                    if (accountSession.isLoggedIn) "@${accountSession.username.orEmpty()}" else "Аккаунт"
-                }
-                val settingsTabLabel = "Настройки"
 
                 val tabs = listOf(
                     Triple(0, R.drawable.ic_ci_mic, asrTabLabel),
-                    Triple(1, R.drawable.ic_ci_book, llmTabLabel),
-                    Triple(2, R.drawable.ic_ci_user, accountTabLabel),
-                    Triple(3, R.drawable.ic_ci_settings, settingsTabLabel)
+                    Triple(1, R.drawable.ic_ci_book, llmTabLabel)
                 )
 
-                if (isCompact) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        tabs.chunked(2).forEach { rowTabs ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                rowTabs.forEach { (idx, iconRes, label) ->
-                                    DialogTabButton(
-                                        selected = selectedTab == idx,
-                                        iconRes = iconRes,
-                                        label = label,
-                                        isCompact = true,
-                                        onClick = { selectedTab = idx },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        tabs.forEach { (idx, iconRes, label) ->
-                            DialogTabButton(
-                                selected = selectedTab == idx,
-                                iconRes = iconRes,
-                                label = label,
-                                isCompact = false,
-                                onClick = { selectedTab = idx },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
+                ) {
+                    tabs.forEach { (idx, iconRes, label) ->
+                        DialogTabButton(
+                            selected = selectedTab == idx,
+                            iconRes = iconRes,
+                            label = label,
+                            isCompact = isCompact,
+                            onClick = { selectedTab = idx },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
 
@@ -691,7 +577,7 @@ fun ModelManagerDialog(
                             }
                         }
                     }
-                } else if (selectedTab == 1) {
+                } else {
                     if (llmTransferState !is LlmTransferState.Idle) {
                         LlmTransferProgressCard(
                             transferState = llmTransferState,
@@ -864,317 +750,8 @@ fun ModelManagerDialog(
                             }
                         }
                     }
-                } else if (selectedTab == 2) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        AccountSyncTabContent(
-                            session = accountSession,
-                            syncState = syncState,
-                            storageUsage = storageUsage,
-                            serverInfo = serverInfo,
-                            serverCheckStatus = serverCheckStatus,
-                            sessions = accountSessions,
-                            isBusy = accountBusy,
-                            isLoadingSessions = isLoadingSessions,
-                            errorMessage = accountError,
-                            isCompact = isCompact,
-                            onClearError = onClearAccountError,
-                            onResetServerCheckStatus = onResetServerCheckStatus,
-                            onCheckServer = onCheckSyncServer,
-                            onLogin = onLoginAccount,
-                            onRegister = onRegisterAccount,
-                            onSyncNow = onSyncNow,
-                            onRefreshSessions = onRefreshAccountSessions,
-                            onRevokeSession = onRevokeAccountSession,
-                            onLogout = onLogoutAccount
-                        )
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        SectionHeader("Производительность")
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Исключение из оптимизации батареи",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = if (ignoringBatteryOpt) {
-                                                "Разрешено: расход заряда не оптимизируется."
-                                            } else {
-                                                "Снижает замедление CPU в фоне и при выключенном экране."
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(if (isCompact) 8.dp else 12.dp))
-                                    if (ignoringBatteryOpt) {
-                                        Surface(
-                                            shape = RoundedCornerShape(20.dp),
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                            modifier = Modifier.height(34.dp)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(horizontal = 12.dp)
-                                            ) {
-                                                Icon(
-                                                    painter = painterResource(id = R.drawable.ic_ci_check),
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.secondary,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(5.dp))
-                                                Text(
-                                                    text = "Включено",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.secondary
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        OutlinedButton(
-                                            onClick = {
-                                                val intent = Intent(
-                                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                                    Uri.parse("package:${context.packageName}")
-                                                )
-                                                runCatching {
-                                                    batteryOptLauncher.launch(intent)
-                                                }.onFailure {
-                                                    runCatching {
-                                                        batteryOptLauncher.launch(
-                                                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                            modifier = Modifier.height(34.dp)
-                                        ) {
-                                            Text("Разрешить", style = MaterialTheme.typography.labelMedium)
-                                        }
-                                    }
-                                }
-
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
-                                SettingsToggleRow(
-                                    title = "Не гасить экран при расшифровке и конспекте",
-                                    subtitle = "Удерживает приложение в активном режиме.",
-                                    checked = keepScreenOnTranscribing,
-                                    onCheckedChange = onToggleKeepScreenOn
-                                )
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-                        SectionHeader("Запись и передача аудио")
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                SettingsToggleRow(
-                                    title = "Автоматическая расшифровка при записи",
-                                    subtitle = "Если выключить, устройство просто запишет аудио без нагрузки на CPU и без ASR-модели — удобно для передачи на планшет или ПК.",
-                                    checked = syncSettings.autoTranscribeAfterRecording,
-                                    onCheckedChange = onToggleAutoTranscribe
-                                )
-
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
-                                SettingsToggleRow(
-                                    title = "Авто-отправка нерасшифрованных записей",
-                                    subtitle = if (accountSession.isLoggedIn) {
-                                        "После записи без расшифровки автоматически сжимать аудио (.m4a) и отправлять в транзитный буфер."
-                                    } else {
-                                        "Доступно после входа в аккаунт. Автоматически сжимает и отправляет аудио (.m4a) в транзитный буфер."
-                                    },
-                                    checked = syncSettings.autoUploadUntranscribedAudio,
-                                    enabled = accountSession.isLoggedIn,
-                                    onCheckedChange = onToggleAutoUploadAudio
-                                )
-
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-
-                                SettingsToggleRow(
-                                    title = "Авто-выгрузка аудио только по Wi-Fi",
-                                    subtitle = "Фоновая отправка сжатого аудио ждёт подключения к Wi-Fi, чтобы не тратить мобильный трафик.",
-                                    checked = syncSettings.audioSyncWifiOnly,
-                                    enabled = accountSession.isLoggedIn,
-                                    onCheckedChange = onToggleAudioWifiOnly
-                                )
-                            }
-                        }
-                    }
                 }
             }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AppUpdateAvailableBanner(
-    release: AppReleaseInfo,
-    currentVersion: String,
-    isCompact: Boolean,
-    enabled: Boolean,
-    onUpdateClick: () -> Unit
-) {
-    val accent = Color(0xFFE26D4B)
-    val versionSummary = buildString {
-        if (currentVersion.isNotBlank()) {
-            append("v${AppUpdateManager.normalizeVersion(currentVersion)} → ")
-        }
-        append("v${release.versionName}")
-        release.formattedSize()?.let { append(" • $it") }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = accent.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        if (isCompact) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_ci_warning),
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Доступно обновление VoiceNote",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = versionSummary,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent
-                        )
-                    }
-                }
-                Button(
-                    onClick = onUpdateClick,
-                    enabled = enabled,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = Color.White
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_ci_download),
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Обновить", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_ci_warning),
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Доступно обновление приложения VoiceNote",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "$versionSummary • Релиз на GitHub",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Button(
-                    onClick = onUpdateClick,
-                    enabled = enabled,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = accent,
-                        contentColor = Color.White
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_ci_download),
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Обновить", style = MaterialTheme.typography.labelMedium)
-                }
             }
         }
     }
@@ -2168,42 +1745,6 @@ private fun DialogTabButton(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
-
-@Composable
-private fun SettingsToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.6f)
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = onCheckedChange
-        )
     }
 }
 

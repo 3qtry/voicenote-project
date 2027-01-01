@@ -102,9 +102,12 @@ import com.example.voicenote.ui.components.SaveNoteAsDialog
 import com.example.voicenote.ui.components.ShareNoteModalDialog
 import com.example.voicenote.ui.components.trackFocusInput
 import com.example.voicenote.ui.models.ModelManagerDialog
+import com.example.voicenote.ui.settings.SettingsDialog
+import com.example.voicenote.ui.sync.AccountDialog
 import com.example.voicenote.ui.update.AppUpdateDialog
 import com.example.voicenote.update.AppUpdateDownloadState
 import com.example.voicenote.util.NoteExporter
+import com.example.voicenote.viewmodel.ActiveMenuDialog
 import com.example.voicenote.viewmodel.VoiceNoteViewModel
 import kotlinx.coroutines.launch
 import java.io.File
@@ -136,7 +139,7 @@ fun NotesScreen(
     val isCheckingModelUpdates by viewModel.isCheckingModelUpdates.collectAsState()
     val lastModelUpdateCheckMs by viewModel.lastModelUpdateCheckMs.collectAsState()
     val keepScreenOnTranscribing by viewModel.keepScreenOnTranscribing.collectAsState()
-    val showModelManager by viewModel.showModelManager.collectAsState()
+    val activeMenuDialog by viewModel.activeMenuDialog.collectAsState()
     val modelManagerInitialTab by viewModel.modelManagerInitialTab.collectAsState()
 
     val installedLlmModels by viewModel.installedLlmModels.collectAsState()
@@ -380,7 +383,8 @@ fun NotesScreen(
     val selectedNote = notes.find { it.id == selectedNoteId }
     val isEngineReady = engineState is EngineState.Ready
     val canRecordNow = isEngineReady || !syncSettings.autoTranscribeAfterRecording
-    val hasModelUpdates = modelsWithUpdates.isNotEmpty() || availableAppUpdate != null
+    val hasModelUpdates = modelsWithUpdates.isNotEmpty()
+    val hasAppUpdate = availableAppUpdate != null
 
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -511,8 +515,8 @@ fun NotesScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(showModelManager, selectedNoteId) {
-        if (showModelManager) {
+    LaunchedEffect(activeMenuDialog, selectedNoteId) {
+        if (activeMenuDialog != ActiveMenuDialog.NONE) {
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
         }
@@ -532,71 +536,92 @@ fun NotesScreen(
             val isCompactWindow = maxWidth < 640.dp
             val sidebarWidth: Dp = if (maxWidth >= 900.dp) 350.dp else 305.dp
 
-            if (showModelManager) {
-                ModelManagerDialog(
-                    initialTab = modelManagerInitialTab,
-                    isCompact = isCompactWindow,
-                    installedModels = installedModels,
-                    activeModelId = activeModelId,
-                    modelsWithUpdates = modelsWithUpdates,
-                    isCheckingUpdates = isCheckingModelUpdates || isCheckingAppUpdate,
-                    lastUpdateCheckMs = lastModelUpdateCheckMs,
-                    keepScreenOnTranscribing = keepScreenOnTranscribing,
-                    engineState = engineState,
-                    transferState = modelTransferState,
-                    installedLlmModels = installedLlmModels,
-                    activeLlmModelId = activeLlmModelId,
-                    llmTransferState = llmTransferState,
-                    currentAppVersion = viewModel.currentAppVersion,
-                    availableAppUpdate = availableAppUpdate,
-                    onOpenAppUpdate = { viewModel.openAppUpdateDialog() },
-                    onSelectModel = { viewModel.activateModel(it) },
-                    onUpdateInstalledModel = { viewModel.updateInstalledModel(it) },
-                    onDeleteModel = { viewModel.deleteInstalledModel(it) },
-                    onCheckUpdatesNow = { viewModel.checkModelUpdatesNow() },
-                    onToggleKeepScreenOn = { viewModel.setKeepScreenOnTranscribing(it) },
-                    onDownloadPreset = { viewModel.downloadPresetModel(it) },
-                    onDownloadCustomRepo = { viewModel.downloadCustomRepoModel(it) },
-                    onCancelTransfer = { viewModel.cancelModelDownload() },
-                    onImportZip = { viewModel.importModelFromZip(it) },
-                    onImportFiles = { viewModel.importModelFromFiles(it) },
-                    onSelectLlmModel = { viewModel.selectLlmModel(it) },
-                    onDeleteLlmModel = { viewModel.deleteInstalledLlmModel(it) },
-                    onDownloadLlmPreset = { viewModel.downloadLlmPreset(it) },
-                    onDownloadCustomLlmRepo = { viewModel.downloadCustomLlmRepo(it) },
-                    onImportLlmGgufFiles = { viewModel.importLlmGgufFiles(it) },
-                    onCancelLlmTransfer = { viewModel.cancelLlmDownload() },
-                    accountSession = accountSession,
-                    syncSettings = syncSettings,
-                    syncState = syncState,
-                    storageUsage = storageUsage,
-                    serverInfo = serverInfo,
-                    serverCheckStatus = serverCheckStatus,
-                    accountSessions = accountSessions,
-                    accountBusy = accountBusy,
-                    isLoadingSessions = isLoadingSessions,
-                    accountError = accountError,
-                    onClearAccountError = { viewModel.clearAccountError() },
-                    onResetServerCheckStatus = { viewModel.resetServerCheckStatus() },
-                    onCheckSyncServer = { viewModel.checkSyncServer(it) },
-                    onLoginAccount = { url, user, pass -> viewModel.loginAccount(url, user, pass) },
-                    onRegisterAccount = { url, user, pass, invite ->
-                        viewModel.registerAccount(url, user, pass, invite)
-                    },
-                    onSyncNow = { viewModel.syncNow() },
-                    onRefreshAccountSessions = { viewModel.refreshAccountSessions() },
-                    onRevokeAccountSession = { viewModel.revokeAccountSession(it) },
-                    onLogoutAccount = { viewModel.logoutAccount(it) },
-                    onToggleAutoTranscribe = { viewModel.setAutoTranscribeAfterRecording(it) },
-                    onToggleAutoUploadAudio = { viewModel.setAutoUploadUntranscribedAudio(it) },
-                    onToggleAudioWifiOnly = { viewModel.setAudioSyncWifiOnly(it) },
-                    onDismiss = { viewModel.closeModelManager() }
-                )
+            when (activeMenuDialog) {
+                ActiveMenuDialog.MODELS -> {
+                    ModelManagerDialog(
+                        initialTab = modelManagerInitialTab,
+                        isCompact = isCompactWindow,
+                        installedModels = installedModels,
+                        activeModelId = activeModelId,
+                        modelsWithUpdates = modelsWithUpdates,
+                        isCheckingUpdates = isCheckingModelUpdates || isCheckingAppUpdate,
+                        lastUpdateCheckMs = lastModelUpdateCheckMs,
+                        engineState = engineState,
+                        transferState = modelTransferState,
+                        installedLlmModels = installedLlmModels,
+                        activeLlmModelId = activeLlmModelId,
+                        llmTransferState = llmTransferState,
+                        onSelectModel = { viewModel.activateModel(it) },
+                        onUpdateInstalledModel = { viewModel.updateInstalledModel(it) },
+                        onDeleteModel = { viewModel.deleteInstalledModel(it) },
+                        onCheckUpdatesNow = { viewModel.checkModelUpdatesNow() },
+                        onDownloadPreset = { viewModel.downloadPresetModel(it) },
+                        onDownloadCustomRepo = { viewModel.downloadCustomRepoModel(it) },
+                        onCancelTransfer = { viewModel.cancelModelDownload() },
+                        onImportZip = { viewModel.importModelFromZip(it) },
+                        onImportFiles = { viewModel.importModelFromFiles(it) },
+                        onSelectLlmModel = { viewModel.selectLlmModel(it) },
+                        onDeleteLlmModel = { viewModel.deleteInstalledLlmModel(it) },
+                        onDownloadLlmPreset = { viewModel.downloadLlmPreset(it) },
+                        onDownloadCustomLlmRepo = { viewModel.downloadCustomLlmRepo(it) },
+                        onImportLlmGgufFiles = { viewModel.importLlmGgufFiles(it) },
+                        onCancelLlmTransfer = { viewModel.cancelLlmDownload() },
+                        onDismiss = { viewModel.closeMenuDialog() }
+                    )
+                }
+
+                ActiveMenuDialog.ACCOUNT -> {
+                    AccountDialog(
+                        isCompact = isCompactWindow,
+                        session = accountSession,
+                        syncState = syncState,
+                        storageUsage = storageUsage,
+                        serverInfo = serverInfo,
+                        serverCheckStatus = serverCheckStatus,
+                        sessions = accountSessions,
+                        isBusy = accountBusy,
+                        isLoadingSessions = isLoadingSessions,
+                        errorMessage = accountError,
+                        onClearError = { viewModel.clearAccountError() },
+                        onResetServerCheckStatus = { viewModel.resetServerCheckStatus() },
+                        onCheckServer = { viewModel.checkSyncServer(it) },
+                        onLogin = { url, user, pass -> viewModel.loginAccount(url, user, pass) },
+                        onRegister = { url, user, pass, invite ->
+                            viewModel.registerAccount(url, user, pass, invite)
+                        },
+                        onSyncNow = { viewModel.syncNow() },
+                        onRefreshSessions = { viewModel.refreshAccountSessions() },
+                        onRevokeSession = { viewModel.revokeAccountSession(it) },
+                        onLogout = { viewModel.logoutAccount(it) },
+                        onDismiss = { viewModel.closeMenuDialog() }
+                    )
+                }
+
+                ActiveMenuDialog.SETTINGS -> {
+                    SettingsDialog(
+                        isCompact = isCompactWindow,
+                        keepScreenOnTranscribing = keepScreenOnTranscribing,
+                        syncSettings = syncSettings,
+                        isAccountLoggedIn = accountSession.isLoggedIn,
+                        currentAppVersion = viewModel.currentAppVersion,
+                        availableAppUpdate = availableAppUpdate,
+                        isCheckingAppUpdate = isCheckingAppUpdate,
+                        onToggleKeepScreenOn = { viewModel.setKeepScreenOnTranscribing(it) },
+                        onToggleAutoTranscribe = { viewModel.setAutoTranscribeAfterRecording(it) },
+                        onToggleAutoUploadAudio = { viewModel.setAutoUploadUntranscribedAudio(it) },
+                        onToggleAudioWifiOnly = { viewModel.setAudioSyncWifiOnly(it) },
+                        onCheckAppUpdateNow = { viewModel.checkAppUpdateNow() },
+                        onOpenAppUpdate = { viewModel.openAppUpdateDialog() },
+                        onDismiss = { viewModel.closeMenuDialog() }
+                    )
+                }
+
+                ActiveMenuDialog.NONE -> Unit
             }
 
             val updateRelease = availableAppUpdate
             if (updateRelease != null &&
-                !showModelManager &&
+                activeMenuDialog == ActiveMenuDialog.NONE &&
                 (forceShowAppUpdateDialog || (!isRecording && dismissedAppUpdateTag != updateRelease.tagName))
             ) {
                 AppUpdateDialog(
@@ -724,6 +749,7 @@ fun NotesScreen(
                         searchQuery = searchQuery,
                         engineState = engineState,
                         hasModelUpdates = hasModelUpdates,
+                        hasAppUpdate = hasAppUpdate,
                         canRecordNow = canRecordNow,
                         accountSession = accountSession,
                         syncState = syncState,
@@ -740,8 +766,8 @@ fun NotesScreen(
                         onCreateEmptyNote = { viewModel.createEmptyNote() },
                         onImportAudio = launchAudioPicker,
                         onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
-                        onOpenAccountTab = { viewModel.openModelManager(initialTab = 2) },
-                        onOpenSettingsTab = { viewModel.openModelManager(initialTab = 3) },
+                        onOpenAccountDialog = { viewModel.openAccountDialog() },
+                        onOpenSettingsDialog = { viewModel.openSettingsDialog() },
                         onSyncNow = { viewModel.syncNow() },
                         onStartOrStopRecording = requestStartOrStopRecording,
                         onTogglePauseRecording = { viewModel.togglePauseRecording() },
@@ -815,6 +841,7 @@ fun NotesScreen(
                                 searchQuery = searchQuery,
                                 engineState = engineState,
                                 hasModelUpdates = hasModelUpdates,
+                                hasAppUpdate = hasAppUpdate,
                                 canRecordNow = canRecordNow,
                                 accountSession = accountSession,
                                 syncState = syncState,
@@ -831,8 +858,8 @@ fun NotesScreen(
                                 onCreateEmptyNote = { viewModel.createEmptyNote() },
                                 onImportAudio = launchAudioPicker,
                                 onOpenModelManager = { viewModel.openModelManager(initialTab = 0) },
-                                onOpenAccountTab = { viewModel.openModelManager(initialTab = 2) },
-                                onOpenSettingsTab = { viewModel.openModelManager(initialTab = 3) },
+                                onOpenAccountDialog = { viewModel.openAccountDialog() },
+                                onOpenSettingsDialog = { viewModel.openSettingsDialog() },
                                 onSyncNow = { viewModel.syncNow() },
                                 onStartOrStopRecording = requestStartOrStopRecording,
                                 onTogglePauseRecording = { viewModel.togglePauseRecording() },
@@ -919,6 +946,7 @@ private fun NotesSidebarPane(
     searchQuery: String,
     engineState: EngineState,
     hasModelUpdates: Boolean,
+    hasAppUpdate: Boolean,
     canRecordNow: Boolean,
     accountSession: AccountSessionState,
     syncState: SyncState,
@@ -935,8 +963,8 @@ private fun NotesSidebarPane(
     onCreateEmptyNote: () -> Unit,
     onImportAudio: () -> Unit,
     onOpenModelManager: () -> Unit,
-    onOpenAccountTab: () -> Unit,
-    onOpenSettingsTab: () -> Unit,
+    onOpenAccountDialog: () -> Unit,
+    onOpenSettingsDialog: () -> Unit,
     onSyncNow: () -> Unit,
     onStartOrStopRecording: () -> Unit,
     onTogglePauseRecording: () -> Unit,
@@ -1017,7 +1045,8 @@ private fun NotesSidebarPane(
                     SidebarAccountMenuButton(
                         expanded = accountMenuExpanded,
                         engineState = engineState,
-                        hasUpdates = hasModelUpdates,
+                        hasModelUpdates = hasModelUpdates,
+                        hasAppUpdate = hasAppUpdate,
                         accountSession = accountSession,
                         syncState = syncState,
                         onToggleMenu = {
@@ -1026,9 +1055,9 @@ private fun NotesSidebarPane(
                             accountMenuExpanded = !accountMenuExpanded
                         },
                         onDismissMenu = { accountMenuExpanded = false },
-                        onOpenAccountTab = onOpenAccountTab,
+                        onOpenAccountDialog = onOpenAccountDialog,
                         onOpenModelManager = onOpenModelManager,
-                        onOpenSettingsTab = onOpenSettingsTab,
+                        onOpenSettingsDialog = onOpenSettingsDialog,
                         onSyncNow = onSyncNow
                     )
                 }
@@ -1436,16 +1465,18 @@ private fun SidebarHeaderIconButton(
 private fun SidebarAccountMenuButton(
     expanded: Boolean,
     engineState: EngineState,
-    hasUpdates: Boolean,
+    hasModelUpdates: Boolean,
+    hasAppUpdate: Boolean,
     accountSession: AccountSessionState,
     syncState: SyncState,
     onToggleMenu: () -> Unit,
     onDismissMenu: () -> Unit,
-    onOpenAccountTab: () -> Unit,
+    onOpenAccountDialog: () -> Unit,
     onOpenModelManager: () -> Unit,
-    onOpenSettingsTab: () -> Unit,
+    onOpenSettingsDialog: () -> Unit,
     onSyncNow: () -> Unit
 ) {
+    val hasAnyUpdates = hasModelUpdates || hasAppUpdate
     val (accountDotColor, accountSubtitle) = when {
         accountSession.requiresReauth -> MaterialTheme.colorScheme.error to "Требуется повторный вход"
         !accountSession.isLoggedIn -> MaterialTheme.colorScheme.outline to "Офлайн • Подключить"
@@ -1513,7 +1544,7 @@ private fun SidebarAccountMenuButton(
             )
         }
 
-        if (hasUpdates) {
+        if (hasAnyUpdates) {
             UpdateAlertBadge(
                 borderColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
@@ -1571,7 +1602,7 @@ private fun SidebarAccountMenuButton(
                 },
                 onClick = {
                     onDismissMenu()
-                    onOpenAccountTab()
+                    onOpenAccountDialog()
                 }
             )
 
@@ -1612,7 +1643,7 @@ private fun SidebarAccountMenuButton(
                         modifier = Modifier.size(18.dp)
                     )
                 },
-                trailingIcon = if (hasUpdates) {
+                trailingIcon = if (hasModelUpdates) {
                     {
                         UpdateAlertBadge(
                             borderColor = MaterialTheme.colorScheme.surface,
@@ -1636,9 +1667,9 @@ private fun SidebarAccountMenuButton(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Производительность и запись",
+                            text = if (hasAppUpdate) "Доступно обновление приложения" else "Производительность и запись",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (hasAppUpdate) Color(0xFFE26D4B) else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1652,9 +1683,17 @@ private fun SidebarAccountMenuButton(
                         modifier = Modifier.size(18.dp)
                     )
                 },
+                trailingIcon = if (hasAppUpdate) {
+                    {
+                        UpdateAlertBadge(
+                            borderColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else null,
                 onClick = {
                     onDismissMenu()
-                    onOpenSettingsTab()
+                    onOpenSettingsDialog()
                 }
             )
 
