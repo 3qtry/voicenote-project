@@ -122,14 +122,10 @@ bash deploy/manage-server.sh update /tmp/server.tar
 ```bash
 bash deploy/manage-server.sh status            # статус контейнеров, /api/v1/info и размер /data
 bash deploy/manage-server.sh logs              # живые логи контейнера
-bash deploy/manage-server.sh update            # быстро обновить готовый образ (docker pull)
+bash deploy/manage-server.sh update            # git pull + скачать свежий образ из GHCR + очистить старый слой
 bash deploy/manage-server.sh update server.tar # обновить из локального dist-архива
 bash deploy/manage-server.sh backup            # резервная копия SQLite БД в deploy/backups/
 bash deploy/manage-server.sh reconfigure       # изменить настройки без сброса JWT_SECRET и БД
 bash deploy/manage-server.sh restart           # перезапуск (например, после правки .env)
 bash deploy/manage-server.sh stop              # остановка
 ```
-
-### Публикация образа в GHCR
-
-Workflow `.github/workflows/server-image.yml` автоматически собирает и пушит образ в `ghcr.io/<owner>/<repo>/server:latest` при изменениях в `:shared` / `:server`.
