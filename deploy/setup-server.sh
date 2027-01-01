@@ -359,10 +359,10 @@ resolve_project_dir() {
             info "Директория уже содержит git-репозиторий — обновляю ветку ${REPO_BRANCH}..."
             git -C "$PROJECT_DIR" fetch --depth 1 origin "$REPO_BRANCH"
             git -C "$PROJECT_DIR" checkout "$REPO_BRANCH"
-            git -C "$PROJECT_DIR" pull --ff-only origin "$REPO_BRANCH"
+            git -C "$PROJECT_DIR" -c core.fileMode=false pull --ff-only origin "$REPO_BRANCH"
         else
             info "Директория уже содержит git-репозиторий — обновляю текущую ветку..."
-            git -C "$PROJECT_DIR" pull --ff-only
+            git -C "$PROJECT_DIR" -c core.fileMode=false pull --ff-only
         fi
     elif [[ -d "$PROJECT_DIR" && -f "$PROJECT_DIR/deploy/docker-compose.yml" ]]; then
         ok "Использую существующую директорию: $PROJECT_DIR"
@@ -633,7 +633,8 @@ MAX_SINGLE_AUDIO_MB=${max_single_mb}
 CLEANUP_INTERVAL_MINUTES=30
 EOF
     chmod 600 "$env_file"
-    chmod +x "${deploy_dir}/setup-server.sh" "${deploy_dir}/manage-server.sh" 2>/dev/null || true
+    # Не меняем права скриптов в git-репозитории (чтобы не ломать git pull из-за fileMode),
+    # скрипты всегда запускаются через bash deploy/...
     # Если переходим на готовый образ (GHCR) или сборку из docker-compose, убираем устаревший override
     if [[ -f "${deploy_dir}/docker-compose.override.yml" ]] && grep -q 'voicenote-server:local' "${deploy_dir}/docker-compose.override.yml" 2>/dev/null; then
         rm -f "${deploy_dir}/docker-compose.override.yml"

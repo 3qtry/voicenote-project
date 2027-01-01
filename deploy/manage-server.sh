@@ -87,9 +87,27 @@ cmd_logs() {
     run_compose logs -f --tail=100
 }
 
+wait_for_ready() {
+    local bind_port
+    bind_port="$(read_env "BIND_PORT" "8080")"
+    if ! command -v curl >/dev/null 2>&1; then
+        sleep 3
+        return 0
+    fi
+    echo "Ожидаю запуск JVM и готовность API (http://127.0.0.1:${bind_port}/api/v1/health)..."
+    for _ in $(seq 1 30); do
+        if curl -fsS --max-time 2 "http://127.0.0.1:${bind_port}/api/v1/health" >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "Предупреждение: сервер не ответил за 30 секунд (проверьте logs)" >&2
+}
+
 cmd_start() {
     require_env
     run_compose up -d --no-build
+    wait_for_ready
 }
 
 cmd_stop() {
@@ -100,6 +118,7 @@ cmd_stop() {
 cmd_restart() {
     require_env
     run_compose restart
+    wait_for_ready
 }
 
 cmd_update() {
@@ -136,6 +155,7 @@ cmd_update() {
             "$PROJECT_DIR"
         rm -rf "${stage_dir}/dist"
         run_compose up -d --no-build
+        wait_for_ready
         cmd_status
         return 0
     fi
@@ -143,7 +163,7 @@ cmd_update() {
     if [[ "$use_prebuilt" == "true" ]]; then
         if [[ -d "${PROJECT_DIR}/.git" ]]; then
             echo "Обновляю скрипты и docker-compose.yml из Git..."
-            git -C "$PROJECT_DIR" pull --ff-only || true
+            git -C "$PROJECT_DIR" -c core.fileMode=false pull --ff-only || true
         fi
         # Убираем временный override от ручной сборки, чтобы compose тянул образ из GHCR
         if [[ -f "${SCRIPT_DIR}/docker-compose.override.yml" ]] && grep -q 'voicenote-server:local' "${SCRIPT_DIR}/docker-compose.override.yml" 2>/dev/null; then
@@ -153,16 +173,18 @@ cmd_update() {
         run_compose pull voicenote-server
         run_compose up -d --no-build
         "${DOCKER_CMD[@]}" image prune -f >/dev/null 2>&1 || true
+        wait_for_ready
         cmd_status
         return 0
     fi
 
     if [[ -d "${PROJECT_DIR}/.git" ]]; then
         echo "Обновляю исходный код из Git..."
-        git -C "$PROJECT_DIR" pull --ff-only
+        git -C "$PROJECT_DIR" -c core.fileMode=false pull --ff-only
     fi
     echo "Пересобираю и перезапускаю сервер (данные в томе сохраняются)..."
     run_compose up -d --build
+    wait_for_ready
     cmd_status
 }
 
