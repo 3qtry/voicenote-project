@@ -458,17 +458,24 @@ fun ModelManagerDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 if (selectedTab == 0) {
-                    EngineStatusBanner(engineState = engineState)
+                    val showEngineBanner = engineState !is EngineState.NoModel
+                    if (showEngineBanner) {
+                        EngineStatusBanner(engineState = engineState)
+                    }
 
                     if (transferState !is ModelTransferState.Idle) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        if (showEngineBanner) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
                         TransferProgressCard(
                             transferState = transferState,
                             onCancel = onCancelTransfer
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    if (showEngineBanner || transferState !is ModelTransferState.Idle) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
 
                     Column(
                         modifier = Modifier
@@ -812,17 +819,23 @@ fun ModelManagerDialog(
                     }
                 } else if (selectedTab == 1) {
                     val activeLlm = installedLlmModels.firstOrNull { it.id == activeLlmModelId }
-                    LlmStatusBanner(activeModel = activeLlm)
+                    if (activeLlm != null) {
+                        LlmStatusBanner(activeModel = activeLlm)
+                    }
 
                     if (llmTransferState !is LlmTransferState.Idle) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        if (activeLlm != null) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
                         LlmTransferProgressCard(
                             transferState = llmTransferState,
                             onCancel = onCancelLlmTransfer
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    if (activeLlm != null || llmTransferState !is LlmTransferState.Idle) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
 
                     Column(
                         modifier = Modifier
