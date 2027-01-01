@@ -98,12 +98,17 @@ fun AccountSyncTabContent(
     var passwordVisible by remember { mutableStateOf(false) }
     var isRegisterMode by rememberSaveable { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var reauthAlertDismissed by remember(session.requiresReauth) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val dismissFocus = {
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
+    }
+    val dismissAlert = {
+        reauthAlertDismissed = true
+        onClearError()
     }
 
     LaunchedEffect(session.isLoggedIn) {
@@ -161,7 +166,14 @@ fun AccountSyncTabContent(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (!errorMessage.isNullOrBlank()) {
+        val alertMessage = errorMessage?.takeIf { it.isNotBlank() }
+            ?: if (session.requiresReauth && !reauthAlertDismissed) {
+                "Сессия истекла или была отозвана. Войдите снова — все локальные заметки сохранены."
+            } else {
+                null
+            }
+
+        if (alertMessage != null) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
@@ -181,13 +193,13 @@ fun AccountSyncTabContent(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = errorMessage,
+                        text = alertMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
-                        onClick = onClearError,
+                        onClick = dismissAlert,
                         modifier = Modifier.size(26.dp)
                     ) {
                         Icon(
@@ -198,21 +210,6 @@ fun AccountSyncTabContent(
                         )
                     }
                 }
-            }
-        }
-
-        if (session.requiresReauth) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Сессия истекла или была отозвана. Войдите снова — все локальные заметки сохранены.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(12.dp)
-                )
             }
         }
 
@@ -240,7 +237,7 @@ fun AccountSyncTabContent(
                         value = serverUrlInput,
                         onValueChange = {
                             serverUrlInput = it
-                            onClearError()
+                            dismissAlert()
                             onResetServerCheckStatus()
                         },
                         label = { Text("Адрес сервера (свой VPS или self-host)") },
@@ -353,7 +350,7 @@ fun AccountSyncTabContent(
                         value = usernameInput,
                         onValueChange = {
                             usernameInput = it
-                            onClearError()
+                            dismissAlert()
                         },
                         label = { Text("Логин") },
                         placeholder = { Text("a-z, 0-9, ., _, - (от 3 символов)") },
@@ -372,7 +369,7 @@ fun AccountSyncTabContent(
                         value = passwordInput,
                         onValueChange = {
                             passwordInput = it
-                            onClearError()
+                            dismissAlert()
                         },
                         label = { Text("Пароль") },
                         placeholder = { Text("Минимум 8 символов") },
